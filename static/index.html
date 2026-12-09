@@ -4,22 +4,119 @@
 <meta charset="utf-8">
 <title>Агент ДЗ 2</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; max-width: 1000px;
-         color: #1a202c; }
-  nav { display: flex; gap: 8px; border-bottom: 1px solid #cbd5e0; margin-bottom: 20px; }
-  nav button { background: none; border: none; border-bottom: 3px solid transparent;
-               padding: 10px 16px; font: inherit; cursor: pointer; }
-  nav button.active { border-bottom-color: #2b6cb0; font-weight: 600; }
+  :root {
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --surface-alt: #f8fafc;
+    --text: #1a202c;
+    --text-muted: #526074;
+    --border: #cbd5e0;
+    --border-soft: #e2e8f0;
+    --accent: #2b6cb0;
+    --accent-strong: #2c5282;
+    --accent-soft: #ebf4ff;
+    --success: #276749;
+    --success-soft: #e6fffa;
+    --success-border: #9ae6d3;
+    --danger: #b42318;
+    --danger-soft: #fdecea;
+    --danger-border: #f5c2c7;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-pill: 999px;
+    --shadow-soft: 0 1px 2px rgba(16, 24, 40, .06), 0 2px 8px rgba(16, 24, 40, .06);
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --font-xs: 13px;
+    --font-sm: 14px;
+    --font-md: 15px;
+    --font-lg: 16px;
+    --font-xl: 18px;
+    --font-2xl: 24px;
+    --font-3xl: 32px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+                       sans-serif;
+         margin: 0; background: var(--bg); color: var(--text);
+         font-size: var(--font-md); line-height: 1.55; }
+
+  img { max-width: 100%; }
+
+  .container { width: 100%; max-width: 1080px; margin: 0 auto; padding: 0 var(--space-6); }
+
+  .app-header { position: sticky; top: 0; z-index: 50; background: var(--surface);
+                border-bottom: 1px solid var(--border-soft); box-shadow: var(--shadow-soft); }
+  .header-inner { display: flex; align-items: center; gap: var(--space-6); min-height: 64px; }
+  .app-header h1 { margin: 0; font-size: var(--font-xl); font-weight: 700; letter-spacing: -.01em;
+                   white-space: nowrap; }
+  .app-header nav { margin-left: auto; }
+
+  main.container { padding-top: var(--space-6); padding-bottom: 48px; }
+
+  nav { display: flex; align-items: flex-end; gap: var(--space-1); }
+  nav button { appearance: none; background: transparent; border: 0;
+               border-bottom: 3px solid transparent; border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+               padding: 10px var(--space-4); min-height: 44px; font: inherit;
+               font-size: var(--font-md); line-height: 1.2; color: var(--text-muted);
+               cursor: pointer; transition: color .15s, background-color .15s; }
+  nav button:hover { color: var(--text); background: var(--accent-soft); }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600;
+                      background: var(--accent-soft); }
+  nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
   section.tab { display: none; }
   section.tab.active { display: block; }
-  h2 { margin-top: 0; }
-  .error { color: #b00020; background: #fdeaea; padding: 8px 10px; border-radius: 4px; }
-  .muted { color: #666; font-size: 14px; }
+  h2 { margin: 0 0 var(--space-2); font-size: var(--font-2xl); line-height: 1.25; }
+  section.tab > h2 + p { max-width: 760px; margin: 0 0 var(--space-5); color: var(--text-muted); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+         min-height: 38px; padding: 9px var(--space-4); font: inherit; font-size: var(--font-sm);
+         font-weight: 600; line-height: 1.2; color: var(--text); background: var(--surface);
+         border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer;
+         transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s; }
+  .btn:hover { background: #edf2f7; border-color: #a0aec0; }
+  .btn:active { background: #e2e8f0; transform: translateY(1px); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; transform: none; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .btn-primary:active { background: #1a365d; border-color: #1a365d; }
+
+  .input { width: 100%; min-height: 38px; padding: 8px var(--space-3); font: inherit;
+           font-size: var(--font-sm); color: var(--text); background: var(--surface);
+           border: 1px solid var(--border); border-radius: var(--radius-sm);
+           transition: border-color .15s, box-shadow .15s; }
+  .input::placeholder { color: #8a97a8; }
+  .input:hover { border-color: #a0aec0; }
+  .input:focus { outline: none; border-color: var(--accent);
+                 box-shadow: 0 0 0 3px rgba(43, 108, 176, .18); }
+
+  #queries-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+                  margin: 0 0 var(--space-4); }
+  #queries-form .input { flex: 1 1 240px; max-width: 420px; }
+  #agenda-run { margin-bottom: var(--space-4); }
+  #verdict-refresh { margin-bottom: var(--space-3); }
+  #verdict-run { margin-top: var(--space-3); }
+
+  .error { color: var(--danger); background: var(--danger-soft); padding: 10px var(--space-4);
+           border: 1px solid var(--danger-border); border-radius: var(--radius-sm);
+           font-size: var(--font-sm); }
+  .muted { color: var(--text-muted); font-size: var(--font-sm); }
   ol li { margin: 4px 0; }
 
   /* карточка товара + повестка */
-  .agenda { border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px;
-            margin: 0 0 28px; background: #fff; }
+  .agenda { border: 1px solid var(--border-soft); border-radius: var(--radius-md); padding: 20px;
+            margin: 0 0 28px; background: var(--surface); }
   .agenda + .agenda { margin-top: 32px; }
   .card { display: grid; grid-template-columns: 220px 1fr; gap: 18px; margin-bottom: 16px; }
   .card.no-photo { grid-template-columns: 1fr; }
@@ -35,8 +132,8 @@
   .tags { font-size: 13px; color: #4a5568; }
   .badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 14px;
            font-weight: 600; margin-bottom: 16px; }
-  .badge.keep { background: #e6fffa; color: #1d6f5c; border: 1px solid #9ae6d3; }
-  .badge.drop { background: #fff5f5; color: #9b2c2c; border: 1px solid #feb2b2; }
+  .badge.positive { background: #e6fffa; color: #1d6f5c; border: 1px solid #9ae6d3; }
+  .badge.negative { background: #fff5f5; color: #9b2c2c; border: 1px solid #feb2b2; }
   .block { margin: 0 0 18px; }
   .block h4 { margin: 0 0 6px; font-size: 15px; color: #2b6cb0; }
   .block p { margin: 0 0 8px; line-height: 1.55; font-size: 14px; }
@@ -63,10 +160,13 @@
   .inline-card .name { font-weight: 600; margin-bottom: 4px; }
   .inline-card .meta { color: #4a5568; font-size: 12px; }
   .inline-card .verdict { color: #2a4365; font-size: 13px; margin-top: 4px; }
+  .verdict-line { display: inline-block; background: #eef4fb; border: 1px solid #bee3f8;
+                  color: #1a365d; border-radius: 8px; padding: 10px 14px; font-weight: 600;
+                  font-size: 14px; margin: 0 0 10px; line-height: 1.45; }
   .li { font-size: 14px; line-height: 1.55; margin: 2px 0; }
   .li .dot { color: #2b6cb0; font-weight: 700; }
 
-  .progress { border: 1px solid #bee3f8; background: #ebf8ff; border-radius: 8px;
+  .progress { border: 1px solid #bee3f8; background: var(--accent-soft); border-radius: var(--radius-md);
               padding: 12px 14px; font-size: 14px; margin: 14px 0; }
   .progress .head { color: #2a4365; }
   .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #2b6cb0;
@@ -82,23 +182,43 @@
              color: #2a4365; max-height: 190px; overflow: auto; }
   .pevents li { margin: 2px 0; }
   .pevents .pt { color: #718096; }
+
+  @media (max-width: 1023px) {
+    .btn, .input { min-height: 44px; }
+  }
+
+  @media (max-width: 759px) {
+    .container { padding: 0 var(--space-4); }
+    .header-inner { flex-wrap: wrap; gap: 0; min-height: 0; padding-top: var(--space-2); }
+    .app-header h1 { font-size: var(--font-lg); padding-bottom: var(--space-1); }
+    .app-header nav { width: 100%; margin-left: 0; justify-content: space-between; }
+    main.container { padding-top: var(--space-5); padding-bottom: var(--space-8); }
+    .card { grid-template-columns: minmax(0, 1fr); }
+    .card img { width: 100%; max-width: 240px; height: auto; aspect-ratio: 1 / 1; }
+    .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 </head>
 <body>
-<h1>Агент ДЗ 2</h1>
+<header class="app-header">
+  <div class="container header-inner">
+    <h1>Агент ДЗ 2</h1>
+    <nav>
+      <button type="button" data-tab="queries" class="active">Запросы</button>
+      <button type="button" data-tab="agenda">Повестка</button>
+      <button type="button" data-tab="verdict">Вердикт</button>
+    </nav>
+  </div>
+</header>
 
-<nav>
-  <button data-tab="queries" class="active">Запросы</button>
-  <button data-tab="agenda">Повестка</button>
-  <button data-tab="verdict">Вердикт</button>
-</nav>
+<main class="container">
 
 <section id="queries" class="tab active">
   <h2>Запросы</h2>
   <p>Тема на русском → список поисковых запросов.</p>
   <form id="queries-form">
-    <input id="queries-topic" type="text" placeholder="например: подставка под геймпад" size="40" required>
-    <button type="submit">Построить запросы</button>
+    <input id="queries-topic" class="input" type="text" placeholder="например: подставка под геймпад" required>
+    <button type="submit" class="btn btn-primary">Построить запросы</button>
   </form>
   <p id="queries-error" class="error" hidden></p>
   <ol id="queries-list"></ol>
@@ -108,7 +228,7 @@
 <section id="agenda" class="tab">
   <h2>Повестка</h2>
   <p>Карточка из <code>data/cards</code> → повестка-документ в <code>data/agendas</code>.</p>
-  <button id="agenda-run">Сгенерировать повестки</button>
+  <button id="agenda-run" type="button" class="btn btn-primary">Сгенерировать повестки</button>
   <p id="agenda-status" class="muted"></p>
   <p id="agenda-error" class="error" hidden></p>
   <div id="agenda-progress" class="progress" hidden></div>
@@ -118,14 +238,15 @@
 <section id="verdict" class="tab">
   <h2>Вердикт</h2>
   <p>Выбранные повестки → итоговый отчёт в <code>data/verdicts</code>.</p>
-  <button id="verdict-refresh" type="button">Обновить список повесток</button>
+  <button id="verdict-refresh" type="button" class="btn">Обновить список повесток</button>
   <ul id="verdict-list"></ul>
-  <button id="verdict-run" type="button">Построить вердикт</button>
+  <button id="verdict-run" type="button" class="btn btn-primary">Построить вердикт</button>
   <p id="verdict-status" class="muted"></p>
   <p id="verdict-error" class="error" hidden></p>
   <div id="verdict-progress" class="progress" hidden></div>
   <div id="verdict-report" hidden></div>
 </section>
+</main>
 
 <script>
   function activateTab(name) {
@@ -150,11 +271,76 @@
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   }
 
+  // Служебные значения (keep/drop/weak/…) остаются в данных, но на экран не попадают.
+  const HUMAN_STRENGTH = {
+    none: "связи нет", нет: "связи нет",
+    weak: "слабая связь", слабая: "слабая связь",
+    medium: "средняя связь", средняя: "средняя связь",
+    strong: "сильная связь", сильная: "сильная связь",
+  };
+  const HUMAN_DECISION = { keep: "Берём в работу", drop: "Не берём" };
+
+  function keyOf(value) {
+    return String(value ?? "").trim().toLowerCase();
+  }
+
+  function strengthPhrase(value) {
+    return HUMAN_STRENGTH[keyOf(value)] || "связь не оценена";
+  }
+
+  function decisionPhrase(value) {
+    return HUMAN_DECISION[keyOf(value)] || "решение не принято";
+  }
+
+  function shortReason(text) {
+    const clean = String(text || "")
+      .replace(/[()]/g, "")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([,.;:!?])/g, "$1")
+      .trim();
+    if (!clean) return "";
+    const sentence = clean.split(/(?<=[.!?])\s/)[0] || clean;
+    if (sentence.length <= 160) return sentence;
+    const cut = sentence.slice(0, 160);
+    return cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trimEnd() + "…";
+  }
+
+  function humanVerdict(item, reason) {
+    const strength = strengthPhrase(item["сила"]);
+    const phrase = decisionPhrase(item["решение"]) + " — " +
+      (strength === "связи нет" ? "связи с повесткой нет" : strength + " с повесткой");
+    const why = shortReason(reason);
+    return why ? phrase + " (" + why + ")" : phrase;
+  }
+
+  const HUMAN_TOKENS = [
+    [/\bkeep\b/gi, "берём в работу"],
+    [/\bdrop\b/gi, "не берём"],
+    [/\bnone\b/gi, "связи нет"],
+    [/\bweak\b/gi, "слабая связь"],
+    [/\bmedium\b/gi, "средняя связь"],
+    [/\bstrong\b/gi, "сильная связь"],
+  ];
+
+  function humanizeTokens(text) {
+    let result = text;
+    for (const [pattern, replacement] of HUMAN_TOKENS) {
+      result = result.replace(pattern, replacement);
+    }
+    return result;
+  }
+
   function inline(text) {
-    return esc(text)
+    const links = [];
+    const escaped = esc(text).replace(/(https?:\/\/[^\s<]+)/g, (match) => {
+      links.push(match);
+      return "\u0000link" + (links.length - 1) + "\u0000";
+    });
+    const marked = escaped
       .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noreferrer">$1</a>')
       .replace(/\[(S\d+)\]/g, '<span class="src">[$1]</span>');
+    return humanizeTokens(marked).replace(/\u0000link(\d+)\u0000/g, (match, index) =>
+      '<a href="' + links[index] + '" target="_blank" rel="noreferrer">' + links[index] + "</a>");
   }
 
   function renderBody(text) {
@@ -273,13 +459,33 @@
       '<div class="fields">' + fields + "</div>" + tags + link + "</div></div>";
   }
 
+  // §8 содержит служебные строки «Связь: … / Сила связи: … / Решение: …» —
+  // на экран вместо них уходит одна человеческая фраза и текст-обоснование.
+  const VERDICT_LABEL = /^\s*(Связь|Сила связи|Решение)\s*:/;
+
+  function agendaReason(agenda) {
+    const section = splitDocument(agenda.document)
+      .find((item) => /^8\./.test(item.title) || /вывод/i.test(item.title));
+    if (!section) return "";
+    return section.body.filter((line) => !VERDICT_LABEL.test(line)).join("\n").trim();
+  }
+
+  function humanSection(title, body, agenda) {
+    if (!/^8\./.test(title) && !/вывод/i.test(title)) {
+      return renderBody(body);
+    }
+    const kept = String(body).split("\n").filter((line) => !VERDICT_LABEL.test(line)).join("\n");
+    return '<div class="verdict-line">' + esc(humanVerdict(agenda)) + "</div>" +
+      renderBody(kept);
+  }
+
   function renderAgendaView(agenda) {
-    const decision = (agenda["решение"] || "").toLowerCase() === "keep" ? "keep" : "drop";
-    const badge = '<div class="badge ' + decision + '">Решение: ' + esc(agenda["решение"]) +
-      " · связь: " + esc(agenda["связь"]) + " · сила: " + esc(agenda["сила"]) + "</div>";
+    const decision = keyOf(agenda["решение"]) === "keep" ? "positive" : "negative";
+    const badge = '<div class="badge ' + decision + '">' +
+      esc(humanVerdict(agenda, agendaReason(agenda))) + "</div>";
     const blocks = splitDocument(agenda.document)
       .map((section) => '<div class="block"><h4>' + esc(section.title) + "</h4>" +
-        renderBody(section.body.join("\n")) + "</div>")
+        humanSection(section.title, section.body.join("\n"), agenda) + "</div>")
       .join("");
     return '<article class="agenda" id="agenda-' + esc(agenda.id) + '">' +
       renderCard(agenda.card) + badge + blocks + "</article>";
@@ -388,8 +594,7 @@
          card.reviews == null ? "отзывов: нет в данных" : "отзывов: " + card.reviews,
          card.shop ? "магазин: Etsy" : "магазин: нет в данных"].join(" · ")
       : "карточки нет в data/cards";
-    const verdict = "связь: " + esc(item["связь"]) + " · сила: " + esc(item["сила"]) +
-      " · решение: " + esc(item["решение"]) + (skipped ? " · не вошла в сводку" : "");
+    const verdict = esc(humanVerdict(item)) + (skipped ? " · не вошла в сводку" : "");
     return '<div class="inline-card' + (photo ? "" : " no-photo") + '">' + photo +
       "<div><div class=\"name\">" + esc(name) + "</div>" +
       '<div class="meta">' + esc(fields) + "</div>" +
@@ -484,8 +689,7 @@
         box.type = "checkbox";
         box.value = agenda.id;
         const text = document.createElement("span");
-        text.textContent = agenda.title + " — связь: " +
-          agenda["связь"] + ", сила: " + agenda["сила"] + ", решение: " + agenda["решение"];
+        text.textContent = agenda.title + " — " + humanVerdict(agenda);
         label.append(box, text);
         li.appendChild(label);
         vList.appendChild(li);
