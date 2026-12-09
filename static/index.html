@@ -54,16 +54,32 @@
   .verdict-doc { border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin: 18px 0; }
   .verdict-doc h3 { margin: 0 0 12px; font-size: 18px; }
   .verdict-doc .block h4 { font-size: 16px; }
-  .verdict-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-                   gap: 14px; margin-top: 12px; }
-  .mini { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; font-size: 14px;
-          display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: start; }
-  .mini img { width: 84px; height: 84px; object-fit: cover; border-radius: 6px; background: #edf2f7; }
-  .mini.no-photo { grid-template-columns: 1fr; }
-  .mini .name { font-weight: 600; margin-bottom: 4px; }
-  .mini .meta { color: #4a5568; font-size: 12px; }
-  .mini.skipped { background: #fbfbfb; border-style: dashed; }
-  .mini .why { color: #718096; font-size: 12px; margin-top: 6px; }
+  .inline-card { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: start;
+                 border: 1px solid #e2e8f0; border-left: 3px solid #2b6cb0; border-radius: 6px;
+                 padding: 10px 12px; margin: 8px 0 14px; background: #fcfdff; font-size: 14px; }
+  .inline-card.no-photo { grid-template-columns: 1fr; }
+  .inline-card img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px;
+                     background: #edf2f7; }
+  .inline-card .name { font-weight: 600; margin-bottom: 4px; }
+  .inline-card .meta { color: #4a5568; font-size: 12px; }
+  .inline-card .verdict { color: #2a4365; font-size: 13px; margin-top: 4px; }
+
+  .progress { border: 1px solid #bee3f8; background: #ebf8ff; border-radius: 8px;
+              padding: 12px 14px; font-size: 14px; margin: 14px 0; }
+  .progress .head { color: #2a4365; }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #2b6cb0;
+             border-right-color: transparent; border-radius: 50%; vertical-align: -2px;
+             margin-right: 8px; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .bar { height: 4px; margin: 10px 0 8px; border-radius: 2px; overflow: hidden;
+         background: #bee3f8; }
+  .bar span { display: block; height: 100%; width: 40%; background: #2b6cb0;
+              animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+  .pevents { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px;
+             color: #2a4365; max-height: 190px; overflow: auto; }
+  .pevents li { margin: 2px 0; }
+  .pevents .pt { color: #718096; }
 </style>
 </head>
 <body>
@@ -93,6 +109,7 @@
   <button id="agenda-run">Сгенерировать повестки</button>
   <p id="agenda-status" class="muted"></p>
   <p id="agenda-error" class="error" hidden></p>
+  <div id="agenda-progress" class="progress" hidden></div>
   <div id="agendas"></div>
 </section>
 
@@ -104,6 +121,7 @@
   <button id="verdict-run" type="button">Построить вердикт</button>
   <p id="verdict-status" class="muted"></p>
   <p id="verdict-error" class="error" hidden></p>
+  <div id="verdict-progress" class="progress" hidden></div>
   <div id="verdict-report" hidden></div>
 </section>
 
@@ -165,6 +183,51 @@
       }
     }
     return sections;
+  }
+
+  // ---------------------------------------------------------- живой прогресс
+  let progressTimer = null;
+
+  function renderProgress(panel, data, startedAt) {
+    const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+    const footer = data.finished
+      ? (data.error ? '<span style="color:#b00020">ошибка: ' + esc(data.error) + "</span>"
+                    : "готово за " + seconds + " с")
+      : "<span class=\"spinner\"></span>идёт " + seconds + " с";
+    const events = (data.events || [])
+      .map((event) => '<li><span class="pt">+' + event.t.toFixed(1) + " с</span> " +
+        esc(event.text) + "</li>")
+      .join("");
+    panel.innerHTML = '<div class="head"><b>' + esc(data.feature || "работа") + "</b> · " +
+      (data.total ? "карточек: " + data.total + " · " : "") +
+      "шагов: " + (data.count || 0) + "</div>" +
+      '<div class="bar"><span></span></div>' + footer +
+      '<ul class="pevents">' + events + "</ul>";
+  }
+
+  function startProgress(feature, panel) {
+    const startedAt = Date.now();
+    panel.hidden = false;
+    panel.innerHTML = '<div class="head"><b>' + esc(feature) + "</b></div>" +
+      '<div class="bar"><span></span></div><span class="spinner"></span>старт…';
+    clearInterval(progressTimer);
+    progressTimer = setInterval(async () => {
+      try {
+        const response = await fetch("/api/progress");
+        const data = await response.json();
+        if (data.feature && data.feature !== feature) return;
+        renderProgress(panel, data, startedAt);
+      } catch (error) {
+        // молча ждём следующий тик
+      }
+    }, 1200);
+  }
+
+  function stopProgress(panel) {
+    clearInterval(progressTimer);
+    progressTimer = null;
+    panel.hidden = true;
+    panel.innerHTML = "";
   }
 
   function priceText(card) {
@@ -278,19 +341,23 @@
   const aRun = document.getElementById("agenda-run");
   const aStatus = document.getElementById("agenda-status");
   const aError = document.getElementById("agenda-error");
+  const aProgress = document.getElementById("agenda-progress");
 
   aRun.addEventListener("click", async () => {
     aError.hidden = true;
     aRun.disabled = true;
-    aStatus.textContent = "Собираю новости и пишу повестки — это занимает до минуты…";
+    aStatus.textContent = "";
+    startProgress("Повестки", aProgress);
     try {
       const response = await fetch("/api/agenda", { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
       aStatus.textContent = "Готово: повесток " + data.count;
+      stopProgress(aProgress);
       await renderAgendasPage();
       loadAgendas();
     } catch (error) {
+      stopProgress(aProgress);
       aStatus.textContent = "";
       aError.textContent = "Не получилось: " + error.message;
       aError.hidden = false;
@@ -305,39 +372,59 @@
   const vStatus = document.getElementById("verdict-status");
   const vError = document.getElementById("verdict-error");
   const vReport = document.getElementById("verdict-report");
+  const vProgress = document.getElementById("verdict-progress");
 
-  function miniCard(item, skipped) {
+  function inlineCard(item, skipped) {
     const card = item.card;
     const photo = card && card.photo
       ? '<img src="' + esc(card.photo) + '" alt="' + esc(card.photo_alt || card.title) + '" loading="lazy">'
       : "";
     const name = card ? card.title : item.title;
-    const price = card ? priceText(card) : "цена неизвестна";
-    const shop = card && card.shop ? "магазин " + card.shop : "магазин неизвестен";
+    const fields = card
+      ? [priceText(card),
+         card.rating == null ? "рейтинг: нет в данных" : "рейтинг: " + card.rating,
+         card.reviews == null ? "отзывов: нет в данных" : "отзывов: " + card.reviews,
+         card.shop ? "магазин " + card.shop : "магазин: нет в данных"].join(" · ")
+      : "карточки нет в data/cards";
     const verdict = "связь: " + esc(item["связь"]) + " · сила: " + esc(item["сила"]) +
-      " · решение: " + esc(item["решение"]);
-    const why = skipped
-      ? '<div class="why">не вошла в сводку — досмотреть отдельно</div>'
-      : "";
-    return '<div class="mini' + (photo ? "" : " no-photo") + (skipped ? " skipped" : "") + '">' +
-      photo + "<div><div class=\"name\">" + esc(name) + "</div>" +
-      '<div class="meta">' + esc(price) + " · " + esc(shop) + "</div>" +
-      '<div class="meta">' + verdict + "</div>" + why + "</div></div>";
+      " · решение: " + esc(item["решение"]) + (skipped ? " · не вошла в сводку" : "");
+    return '<div class="inline-card' + (photo ? "" : " no-photo") + '">' + photo +
+      "<div><div class=\"name\">" + esc(name) + " (" + esc(item.id) + ")</div>" +
+      '<div class="meta">' + esc(fields) + "</div>" +
+      '<div class="verdict">' + verdict + "</div></div></div>";
   }
 
   function renderVerdict(data) {
-    const sections = splitDocument(data.report)
-      .map((section) => '<div class="block"><h4>' + esc(section.title) + "</h4>" +
-        renderBody(section.body.join("\n")) + "</div>")
-      .join("");
-    const items = (data.items || []).map((item) => miniCard(item, false)).join("");
-    const skipped = (data.skipped || []).map((item) => miniCard(item, true)).join("");
-    vReport.innerHTML = '<div class="verdict-doc"><h3>Товары в этом вердикте</h3>' +
-      '<div class="verdict-cards">' + items + "</div>" +
-      (skipped ? '<h3 style="margin-top:18px">Не вошли в вердикт</h3>' +
-        '<div class="verdict-cards">' + skipped + "</div>" : "") +
-      "<hr style=\"margin:18px 0;border:none;border-top:1px solid #e2e8f0\">" +
-      sections + "</div>";
+    const map = new Map([...(data.items || []), ...(data.skipped || [])]
+      .map((item) => [String(item.id), item]));
+    const placed = new Set();
+    const cardHtml = (id, skipped) => {
+      const key = String(id);
+      if (placed.has(key) || !map.has(key)) return "";
+      placed.add(key);
+      return inlineCard(map.get(key), skipped);
+    };
+    const sections = splitDocument(data.report).map((section) => {
+      const body = section.body.join("\n");
+      const parts = body.split(/(\[\[card:\d+\]\])/);
+      let html = "";
+      for (const part of parts) {
+        const mark = part.match(/\[\[card:(\d+)\]\]/);
+        if (mark) {
+          html += cardHtml(mark[1], false);
+        } else {
+          html += part.trim() ? renderBody(part) : "";
+        }
+      }
+      // карточки, упомянутые в тексте без метки, — прикрепляем к этому же разделу
+      for (const id of new Set(body.match(/\b\d{6,}\b/g) || [])) {
+        if (map.has(id) && !body.includes("[[card:" + id + "]]")) {
+          html += cardHtml(id, false);
+        }
+      }
+      return '<div class="block"><h4>' + esc(section.title) + "</h4>" + html + "</div>";
+    }).join("");
+    vReport.innerHTML = '<div class="verdict-doc">' + sections + "</div>";
     vReport.hidden = false;
   }
 
@@ -386,7 +473,8 @@
       return;
     }
     vRun.disabled = true;
-    vStatus.textContent = "Свожу повестки в отчёт…";
+    vStatus.textContent = "";
+    startProgress("Вердикт", vProgress);
     try {
       const response = await fetch("/api/verdict", {
         method: "POST",
@@ -395,9 +483,11 @@
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+      stopProgress(vProgress);
       renderVerdict(data);
       vStatus.textContent = "Сохранено: data/verdicts/" + data.file;
     } catch (error) {
+      stopProgress(vProgress);
       vStatus.textContent = "";
       vError.textContent = "Не получилось: " + error.message;
       vError.hidden = false;

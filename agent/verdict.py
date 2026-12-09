@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from agent import llm
+from agent import llm, progress
 from agent import agenda as agenda_feature
 
 BASE = Path(__file__).resolve().parent.parent
@@ -39,11 +39,15 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
 
     documents = []
     fresh_lines = []
+    progress.start("Вердикт", len(chosen))
     for agenda_id in chosen:
+        progress.event(f"{agenda_id}: читаю повестку")
         text = (AGENDAS / f"{agenda_id}.md").read_text(encoding="utf-8")
         documents.append(f"===== ПОВЕСТКА {agenda_id} =====\n{text.strip()}")
+        progress.event(f"{agenda_id}: свежая проверка в интернете")
         fresh_lines.extend(_fresh_check(agenda_id, cards.get(agenda_id), text))
     skipped_lines = [f"- {item['id']}: {item['title']}" for item in skipped]
+    progress.event("свожу повестки в отчёт")
 
     prompt = f"""Ты сводишь выбранные человеком повестки в один итоговый вывод.
 Сводка строится по отобранным повесткам и по собственной свежей проверке ниже.
@@ -65,7 +69,8 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
 ## Топ кандидатов
 <по одной строке на отобранную повестку, от самой сильной к самой слабой:
  id карточки, название, сила связи, решение keep/drop, и одна короткая фраза
- «почему в топе» или «почему не в топе» — так, чтобы было видно, чем кандидаты отличаются>
+ «почему в топе» или «почему не в топе» — так, чтобы было видно, чем кандидаты отличаются.
+ В каждой строке сразу после упоминания карточки поставь метку [[card:ID]]>
 
 ## Кого брать и почему
 <кого брать в разработку и почему: аргументы из повесток со ссылкой на id повестки
@@ -78,21 +83,26 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
 
 ## Что досмотреть
 <что проверить до окончательного решения; обязательно упомяни повестки, которые
-не вошли в этот вердикт, — их стоит досмотреть отдельно>
+ не вошли в этот вердикт, — их стоит досмотреть отдельно; у каждой такой повестки
+ поставь её метку [[card:ID]]>
 
 Требования: ничего не выдумывать сверх повесток и свежей проверки; отчёт компактный (до 600 слов);
+метка [[card:ID]] ставится ровно один раз на карточку, сразу после абзаца или строки,
+где о ней речь; в тексте не должно быть других квадратных меток;
 верни только Markdown отчёта."""
-    document = llm.call_deepseek(prompt, max_tokens=1600)
+    document = llm.call_deepseek(prompt, max_tokens=2000)
     if not all(section in document for section in SECTIONS):
         repair = f"""Приведи отчёт к формату, ничего не выдумывая, и верни только Markdown.
 Обязательные разделы по порядку:
 {chr(10).join(SECTIONS)}
+Метки [[card:ID]] сохрани: по одной на карточку, сразу после строки или абзаца о ней.
 
 Отчёт:
 {document}"""
-        document = llm.call_deepseek(repair, max_tokens=1600)
+        document = llm.call_deepseek(repair, max_tokens=2000)
     if not all(section in document for section in SECTIONS):
         raise llm.LLMError("DeepSeek не собрал вердикт по структуре — повтори запуск.")
+    document = _place_cards(document, {**available, **{i["id"]: i for i in skipped}})
 
     header = (
         "# Вердикт по выбранным повесткам\n\n"
@@ -102,8 +112,40 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
     )
     VERDICTS.mkdir(parents=True, exist_ok=True)
     path = VERDICTS / "report.md"
-    path.write_text(header + document.strip() + "\n", encoding="utf-8")
+    plain = CARD_MARK.sub("", document)
+    path.write_text(header + re.sub(r"[ \t]+\n", "\n", plain).strip() + "\n", encoding="utf-8")
+    progress.event(f"отчёт записан: {path.name}")
+    progress.finish()
     return document, path
+
+
+CARD_MARK = re.compile(r"\[\[card:(\d+)\]\]")
+ID_IN_TEXT = re.compile(r"\b(\d{6,})\b")
+
+
+def _place_cards(document: str, items: dict) -> str:
+    """Каждая упомянутая карточка получает метку [[card:ID]] прямо у своего абзаца."""
+    out: list[str] = []
+    placed: set[str] = set()
+    for line in document.split("\n"):
+        out.append(line)
+        placed.update(CARD_MARK.findall(line))
+        if not line.strip() or CARD_MARK.search(line):
+            continue
+        for card_id in ID_IN_TEXT.findall(line):
+            if card_id in items and card_id not in placed:
+                out.append(f"[[card:{card_id}]]")
+                placed.add(card_id)
+    text = "\n".join(out)
+    missing = [card_id for card_id in items if card_id not in placed]
+    if missing:
+        marks = "\n".join(f"[[card:{card_id}]]" for card_id in missing)
+        if "## Кого брать" in text:
+            before, after = text.split("## Кого брать", 1)
+            text = before.rstrip() + "\n\n" + marks + "\n\n## Кого брать" + after
+        else:
+            text += "\n\n" + marks
+    return text
 
 
 def _card_index() -> dict:
@@ -120,8 +162,11 @@ def _fresh_check(agenda_id: str, card: dict | None, agenda_text: str) -> list[st
         return [f"- {agenda_id}: карточки нет в data/cards, свежую проверку сделать нечем"]
     status: dict = {"ok": False, "errors": []}
     try:
+        progress.event(f"{agenda_id}: строю запросы для проверки")
         step1 = agenda_feature._step1(agenda_feature._card_brief(card), card.get("title", ""))
-        items = agenda_feature._fetch_news(step1.get("запросы_en") or [], status)
+        progress.event(f"{agenda_id}: запросов {len(step1.get('запросы_en') or [])}, ищу публикации")
+        items = agenda_feature._fetch_news(step1.get("запросы_en") or [], status, agenda_id)
+        progress.event(f"{agenda_id}: свежих публикаций {len(items)}")
     except llm.LLMError as exc:
         return [f"- {agenda_id}: свежая проверка не удалась — {exc}"]
     if not items:

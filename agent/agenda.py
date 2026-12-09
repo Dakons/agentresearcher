@@ -1,4 +1,4 @@
-"""Фича 2 — Повестка: карточка -> ресерч западных новостей -> документ-повестка."""
+﻿"""Фича 2 — Повестка: карточка -> ресерч западных новостей -> документ-повестка."""
 import json
 import re
 import time
@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 import requests
 
-from agent import llm
+from agent import llm, progress
 
 BASE = Path(__file__).resolve().parent.parent
 CARDS = BASE / "data" / "cards"
@@ -46,16 +46,27 @@ def list_cards() -> list[Path]:
 
 def generate_all() -> list[dict]:
     paths = list_cards()
+    progress.start("Повестки", len(paths))
+    progress.event(f"карточек в работе: {len(paths)}")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(_generate_one, paths))
+        try:
+            results = list(pool.map(_generate_one, paths))
+        except Exception as exc:
+            progress.finish(str(exc))
+            raise
+    progress.event(f"готово повесток: {len(results)}")
+    progress.finish()
+    return results
 
 
 def _generate_one(path: Path) -> dict:
     card = json.loads(path.read_text(encoding="utf-8-sig"))
-    document, summary = generate_agenda(card)
+    listing_id = str(card.get("listing_id") or "?")
+    document, summary = generate_agenda(card, listing_id)
     AGENDAS.mkdir(parents=True, exist_ok=True)
     out = AGENDAS / f"{summary['listing_id']}.md"
     out.write_text(document, encoding="utf-8")
+    progress.event(f"{listing_id}: повестка записана")
     return {**summary, "file": out.name}
 
 
@@ -116,28 +127,36 @@ def _tail_line(tail: str, label: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def generate_agenda(card: dict) -> tuple[str, dict]:
+def generate_agenda(card: dict, tag: str = "") -> tuple[str, dict]:
     listing_id = str(card.get("listing_id") or "").strip()
     title = str(card.get("title") or "").strip()
     if not listing_id or not title:
         raise ValueError("Карточка без listing_id или title — повестку не построить.")
+    tag = tag or listing_id
 
     brief = _card_brief(card)
+    progress.event(f"{tag}: разбираю карточку и сущности")
     step1 = _step1(brief, title)
+    progress.event(f"{tag}: запросов {len(step1.get('запросы_en') or [])}, ищу западные новости")
     channel = {"ok": False, "errors": []}
-    candidates = _fetch_news(step1.get("запросы_en") or [], channel)
+    candidates = _fetch_news(step1.get("запросы_en") or [], channel, tag)
     if not channel["ok"]:
+        progress.event(f"{tag}: канал не ответил, повторяю запрос")
         time.sleep(5)
         channel = {"ok": False, "errors": []}
-        candidates = _fetch_news(step1.get("запросы_en") or [], channel)
+        candidates = _fetch_news(step1.get("запросы_en") or [], channel, tag)
     if not channel["ok"]:
         raise llm.LLMError(
             "Новостной канал недоступен: " + "; ".join(channel["errors"][:4])
             + ". Повтори запуск через несколько минут."
         )
+    progress.event(f"{tag}: нашлось {len(candidates)} новостей, отбираю")
     selected = _step3(brief, step1, candidates)
+    progress.event(f"{tag}: отобрано {len(selected)}, вытаскиваю факты")
     facts = _step4(selected, title) if selected else []
+    progress.event(f"{tag}: фактов {len(facts)}, оцениваю связь")
     verdict = _step5(brief, step1, selected, facts)
+    progress.event(f"{tag}: решение {verdict['решение']}, пишу документ")
     document = _step6(card, step1, candidates, selected, facts, verdict, channel)
 
     summary = {
@@ -170,7 +189,7 @@ def _step1(brief: str, title: str) -> dict:
 
 
 # ---------------------------------------------------------------------- step 2
-def _fetch_news(queries: list[str], status: dict) -> list[dict]:
+def _fetch_news(queries: list[str], status: dict, tag: str = "") -> list[dict]:
     cutoff = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
     queries = queries[:4]
     items: list[dict] = []
@@ -179,6 +198,8 @@ def _fetch_news(queries: list[str], status: dict) -> list[dict]:
             items.extend(batch)
     status["window"] = WINDOW_DAYS
     status["channel"] = "Google News"
+    if tag:
+        progress.event(f"{tag}: Google News — {len(items)} новостей")
     if not items:
         # Bing ранжирует по релевантности, а не по свежести: окно шире, канал помечается в документе
         wide = datetime.now(timezone.utc) - timedelta(days=FALLBACK_WINDOW_DAYS)
@@ -187,6 +208,8 @@ def _fetch_news(queries: list[str], status: dict) -> list[dict]:
                 items.extend(batch)
         status["window"] = FALLBACK_WINDOW_DAYS
         status["channel"] = "Bing News (запасной канал)"
+        if tag:
+            progress.event(f"{tag}: Bing News — {len(items)} новостей")
     if items:
         status["ok"] = True
     seen: set[str] = set()

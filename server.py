@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from agent import agenda as agenda_feature
 from agent import llm
+from agent import progress
 from agent import queries as queries_feature
 from agent import verdict as verdict_feature
 
@@ -59,6 +60,11 @@ def api_agenda() -> dict:
 def api_agendas() -> dict:
     items = agenda_feature.list_view()
     return {"count": len(items), "agendas": items}
+
+
+@app.get("/api/progress")
+def api_progress() -> dict:
+    return progress.snapshot()
 
 
 @app.post("/api/verdict")
