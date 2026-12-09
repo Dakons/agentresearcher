@@ -294,6 +294,7 @@
 
   function shortReason(text) {
     const clean = String(text || "")
+      .replace(/\[\s*S\d+(\s*[–—-]\s*S\d+)?\s*\]/g, " ")
       .replace(/[()]/g, "")
       .replace(/\s+/g, " ")
       .replace(/\s+([,.;:!?])/g, "$1")
