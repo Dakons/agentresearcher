@@ -1,5 +1,6 @@
 """Единственная точка вызова LLM (DeepSeek). Ключ — только из .env."""
 import os
+import time
 from pathlib import Path
 
 import requests
@@ -30,12 +31,16 @@ def call_deepseek(prompt: str, max_tokens: int = 800) -> str:
         "max_tokens": max_tokens,
     }
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    try:
-        response = requests.post(API_URL, headers=headers, json=payload, timeout=120)
-    except requests.Timeout as exc:
-        raise LLMError("DeepSeek не ответил за 120 секунд — повтори запуск.") from exc
-    except requests.RequestException as exc:
-        raise LLMError(f"DeepSeek недоступен: {exc}") from exc
+    response = None
+    for attempt in range(2):
+        try:
+            response = requests.post(API_URL, headers=headers, json=payload, timeout=120)
+            break
+        except requests.RequestException as exc:
+            # сеть/таймаут: одна быстрая повторная попытка, потом понятная ошибка
+            if attempt == 1:
+                raise LLMError(f"DeepSeek недоступен: {exc}") from exc
+            time.sleep(3)
     if response.status_code != 200:
         raise LLMError(f"DeepSeek вернул {response.status_code}: {response.text[:300]}")
     try:

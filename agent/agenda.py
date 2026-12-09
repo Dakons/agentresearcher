@@ -99,7 +99,7 @@ def _step1(brief: str, title: str) -> dict:
   "ниша": "ниша на западном рынке (англ. или рус., коротко)",
   "сущности": ["персонажи/франшизы/технологии/материалы, за которые товар цепляется"],
   "запросы_en": ["3-6 поисковых запросов на английском, чтобы найти новости этой ниши на Западе"]}}"""
-    data = _json_object(llm.call_deepseek(prompt, max_tokens=600), "шаг 1")
+    data = _ask_json(prompt, "шаг 1", 800)
     queries = [str(q).strip() for q in data.get("запросы_en") or [] if str(q).strip()]
     if not queries:
         queries = [title]
@@ -249,7 +249,7 @@ def _step3(brief: str, step1: dict, candidates: list[dict]) -> list[dict]:
 Верни ТОЛЬКО JSON:
 {{"отобрано": [{{"номер": 3, "почему": "одна фраза, в чём связь"}}]}}
 Если подходящих нет — {{"отобрано": []}}"""
-    data = _json_object(llm.call_deepseek(prompt, max_tokens=600), "шаг 3")
+    data = _ask_json(prompt, "шаг 3", 1200)
     selected = []
     for entry in data.get("отобрано") or []:
         try:
@@ -280,7 +280,7 @@ def _step4(selected: list[dict], title: str) -> list[dict]:
 
 Верни ТОЛЬКО JSON:
 {{"факты": [{{"факт": "формулировка факта", "источники": ["S1", "S3"]}}]}}"""
-    data = _json_object(llm.call_deepseek(prompt, max_tokens=900), "шаг 4")
+    data = _ask_json(prompt, "шаг 4", 1500)
     facts = []
     for entry in data.get("факты") or []:
         text = str(entry.get("факт") or "").strip()
@@ -325,7 +325,7 @@ def _step5(brief: str, step1: dict, selected: list[dict], facts: list[dict]) -> 
   "что_досмотреть": ["что проверить дополнительно"],
   "решение": "keep|drop",
   "обоснование": "1-3 предложения"}}"""
-    data = _json_object(llm.call_deepseek(prompt, max_tokens=900), "шаг 5")
+    data = _ask_json(prompt, "шаг 5", 1500)
     verdict = {
         "связь": "нет" if str(data.get("связь") or "").strip().lower() != "есть" else "есть",
         "сила": str(data.get("сила") or "нет").strip().lower(),
@@ -339,6 +339,8 @@ def _step5(brief: str, step1: dict, selected: list[dict], facts: list[dict]) -> 
     if no_news:
         verdict.update({"связь": "нет", "сила": "нет", "решение": "drop"})
     if verdict["сила"] not in ("сильная", "средняя", "слабая", "нет"):
+        verdict["сила"] = "нет"
+    if verdict["связь"] == "нет":
         verdict["сила"] = "нет"
     if verdict["решение"] == "keep" and verdict["связь"] == "нет":
         verdict["решение"] = "drop"
@@ -498,3 +500,15 @@ def _json_object(text: str, step: str) -> dict:
     if not isinstance(data, dict):
         raise llm.LLMError(f"DeepSeek вернул не объект на {step}.")
     return data
+
+
+def _ask_json(prompt: str, step: str, max_tokens: int) -> dict:
+    """JSON-шаг с повтором на увеличенном бюджете, если ответ обрезался."""
+    for attempt, budget in enumerate((max_tokens, max_tokens * 2)):
+        text = llm.call_deepseek(prompt, max_tokens=budget)
+        try:
+            return _json_object(text, step)
+        except llm.LLMError:
+            if attempt:
+                raise
+    raise llm.LLMError(f"Не удалось получить JSON на {step}.")
