@@ -36,6 +36,10 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
         raise ValueError("Нет таких повесток: " + ", ".join(unknown))
     skipped = [item for key, item in available.items() if key not in chosen]
     cards = _card_index()
+    numbered = {index: agenda_id for index, agenda_id in enumerate(chosen, start=1)}
+    titles = {agenda_id: available[agenda_id]["title"] for agenda_id in chosen}
+    for index, agenda_id in numbered.items():
+        titles.setdefault(agenda_id, available[agenda_id]["title"])
 
     documents = []
     fresh_lines = []
@@ -46,13 +50,25 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
         documents.append(f"===== ПОВЕСТКА {agenda_id} =====\n{text.strip()}")
         progress.event(f"{agenda_id}: свежая проверка в интернете")
         fresh_lines.extend(_fresh_check(agenda_id, cards.get(agenda_id), text))
-    skipped_lines = [f"- {item['id']}: {item['title']}" for item in skipped]
+    number_by_id = {agenda_id: index for index, agenda_id in numbered.items()}
+    skipped_lines = [
+        f"- «{item['title']}» (повестка {len(numbered) + position})"
+        for position, item in enumerate(skipped, start=1)
+    ]
     progress.event("свожу повестки в отчёт")
+
+    product_list = "\n".join(
+        f"Товар {index}: «{available[agenda_id]['title']}» (связь: {available[agenda_id]['связь']}, "
+        f"сила: {available[agenda_id]['сила']}, решение: {available[agenda_id]['решение']})"
+        for index, agenda_id in numbered.items()
+    )
 
     prompt = f"""Ты сводишь выбранные человеком повестки в один итоговый вывод.
 Сводка строится по отобранным повесткам и по собственной свежей проверке ниже.
 
-Отобрано повесток: {len(chosen)} ({', '.join(chosen)})
+Отобрано повесток: {len(chosen)}
+Товары для сводки (метки [[card:N]] ставятся только по этим номерам):
+{product_list}
 
 {chr(10).join(documents)}
 
@@ -67,48 +83,56 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
 Собери отчёт по-русски, строго в этих разделах:
 
 ## Топ кандидатов
-<по одной строке на отобранную повестку, от самой сильной к самой слабой:
- id карточки, название, сила связи, решение keep/drop, и одна короткая фраза
- «почему в топе» или «почему не в топе» — так, чтобы было видно, чем кандидаты отличаются.
- В каждой строке сразу после упоминания карточки поставь метку [[card:ID]]>
+<явный рейтинг, каждая строка начинается с номера места:
+ «Топ-1: «Название товара» — связь: средняя, keep — почему здесь: …»
+ «Топ-2: «Название товара» — …»
+ В топ только те, кого реально стоит брать. Сразу после строки поставь метку [[card:N]]>
 
 ## Кого брать и почему
-<кого брать в разработку и почему: аргументы из повесток со ссылкой на id повестки
- и, где уместно, на [S#] из неё; свежая проверка — это дополнительный аргумент за или против
- (укажи СМИ и дату); для отброшенных — почему не берём>
+<человеческим языком: почему именно эти товары, что подтвердила свежая проверка.
+ Источники называй словами: «по данным TechRadar от 09.12.2026», «в материале CNN»,
+ а не пометками вида [S1]. Товары называй по названию, а не по номеру>
 
 ## Риски
-<риски по отобранным кандидатам, из разделов «Риски и пробелы» повесток;
+<риски по каждому товару из топа, нормальными словами;
  если свежая проверка ничего не нашла — это тоже риск, скажи об этом>
 
 ## Что досмотреть
-<что проверить до окончательного решения; обязательно упомяни повестки, которые
- не вошли в этот вердикт, — их стоит досмотреть отдельно; у каждой такой повестки
- поставь её метку [[card:ID]]>
+<что проверить до окончательного решения. Отдельным блоком — отсев: по каждому товару,
+ который не вошёл в топ, «Не берём: «Название товара» — потому что …»; сюда же попадают
+ невыбранные повестки. У каждого такого товара поставь метку [[card:N]], если он есть
+ в списке товаров выше>
 
 Требования: ничего не выдумывать сверх повесток и свежей проверки; отчёт компактный (до 600 слов);
-метка [[card:ID]] ставится ровно один раз на карточку, сразу после абзаца или строки,
-где о ней речь; в тексте не должно быть других квадратных меток;
+ЗАПРЕЩЕНО: числовые id карточек (вроде 4401104867), пометки вида [S1], [S6], любые номера
+вместо названий товаров. Метка [[card:N]] ставится ровно один раз на товар, сразу после
+строки или абзаца о нём;
 верни только Markdown отчёта."""
     document = llm.call_deepseek(prompt, max_tokens=2000)
-    if not all(section in document for section in SECTIONS):
-        repair = f"""Приведи отчёт к формату, ничего не выдумывая, и верни только Markdown.
+    document = _clean_language(document, available)
+    if not all(section in document for section in SECTIONS) or "Топ-1" not in document:
+        repair = f"""Перепиши отчёт человеческим языком, ничего не выдумывая, и верни только Markdown.
 Обязательные разделы по порядку:
 {chr(10).join(SECTIONS)}
-Метки [[card:ID]] сохрани: по одной на карточку, сразу после строки или абзаца о ней.
+В «Топ кандидатов» нужны строки «Топ-1: «Название товара» — …», «Топ-2: …».
+Запрещены числовые id товаров и пометки вида [S1]. Метки [[card:N]] сохрани (по одной на товар).
 
 Отчёт:
 {document}"""
         document = llm.call_deepseek(repair, max_tokens=2000)
+        document = _clean_language(document, available)
     if not all(section in document for section in SECTIONS):
         raise llm.LLMError("DeepSeek не собрал вердикт по структуре — повтори запуск.")
+    document = _index_marks_to_ids(document, numbered)
     document = _place_cards(document, {**available, **{i["id"]: i for i in skipped}})
 
     header = (
         "# Вердикт по выбранным повесткам\n\n"
         f"**Дата:** {datetime.now():%d.%m.%Y %H:%M}\n"
-        f"**Повесток в сводке:** {len(chosen)} — {', '.join(chosen)}\n"
-        f"**Не вошли в сводку:** {', '.join(item['id'] for item in skipped) or 'нет'}\n\n"
+        f"**Повесток в сводке:** {len(chosen)} — "
+        + ", ".join(f"«{available[i]['title']}»" for i in chosen) + "\n"
+        f"**Не вошли в сводку:** "
+        + (", ".join(f"«{item['title']}»" for item in skipped) or "нет") + "\n\n"
     )
     VERDICTS.mkdir(parents=True, exist_ok=True)
     path = VERDICTS / "report.md"
@@ -121,6 +145,30 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
 
 CARD_MARK = re.compile(r"\[\[card:(\d+)\]\]")
 ID_IN_TEXT = re.compile(r"\b(\d{6,})\b")
+SOURCE_MARK = re.compile(r"\[\s*S\d+(?:\s*[–—-]\s*S\d+)?\s*\]")
+
+
+def _clean_language(document: str, items: dict) -> str:
+    """Убирает из текста числовые id и пометки [S1] — вердикт пишется словами."""
+    text = SOURCE_MARK.sub("", document)
+    text = ID_IN_TEXT.sub(lambda match: f"«{items[match.group(1)]['title']}»"
+                          if match.group(1) in items else "", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r" +([.,;:])", r"\1", text)
+
+
+def _index_marks_to_ids(document: str, numbered: dict) -> str:
+    """[[card:1]] -> [[card:<listing_id>]] (номер товара живёт только в промпте)."""
+    def replace(match: re.Match) -> str:
+        agenda_id = numbered.get(int(match.group(1)))
+        return f"[[card:{agenda_id}]]" if agenda_id else ""
+
+    return re.sub(r"\[\[card:(\d+)\]\]", replace, document)
+
+
+def _alias(title: str) -> str:
+    words = [word for word in re.findall(r"[\wА-Яа-яЁё-]+", title) if len(word) > 3]
+    return " ".join(words[:3]).lower()
 
 
 def _place_cards(document: str, items: dict) -> str:
@@ -130,6 +178,7 @@ def _place_cards(document: str, items: dict) -> str:
     """
     out: list[str] = []
     placed: set[str] = set()
+    aliases = {card_id: _alias(str(info.get("title") or "")) for card_id, info in items.items()}
     for line in document.split("\n"):
         out.append(line)
         placed.update(CARD_MARK.findall(line))
@@ -137,6 +186,14 @@ def _place_cards(document: str, items: dict) -> str:
             continue
         for card_id in ID_IN_TEXT.findall(line):
             if card_id in items and card_id not in placed:
+                out.append(f"[[card:{card_id}]]")
+                placed.add(card_id)
+        lowered = line.lower()
+        for card_id, alias in aliases.items():
+            if card_id in placed or len(alias) < 6:
+                continue
+            words = [word for word in alias.split() if word]
+            if words and all(word in lowered for word in words):
                 out.append(f"[[card:{card_id}]]")
                 placed.add(card_id)
     text = "\n".join(out)

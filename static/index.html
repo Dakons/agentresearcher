@@ -254,7 +254,7 @@
       field("Цена", priceText(card)),
       field("Рейтинг", card.rating),
       field("Отзывов", card.reviews),
-      field("Магазин", card.shop),
+      field("Магазин", card.shop ? "Etsy" : null),
       field("Материалы", (card.materials || []).join(", ") || null),
       field("В избранном", card.favourites),
     ].join("");
@@ -386,12 +386,12 @@
       ? [priceText(card),
          card.rating == null ? "рейтинг: нет в данных" : "рейтинг: " + card.rating,
          card.reviews == null ? "отзывов: нет в данных" : "отзывов: " + card.reviews,
-         card.shop ? "магазин " + card.shop : "магазин: нет в данных"].join(" · ")
+         card.shop ? "магазин: Etsy" : "магазин: нет в данных"].join(" · ")
       : "карточки нет в data/cards";
     const verdict = "связь: " + esc(item["связь"]) + " · сила: " + esc(item["сила"]) +
       " · решение: " + esc(item["решение"]) + (skipped ? " · не вошла в сводку" : "");
     return '<div class="inline-card' + (photo ? "" : " no-photo") + '">' + photo +
-      "<div><div class=\"name\">" + esc(name) + " (" + esc(item.id) + ")</div>" +
+      "<div><div class=\"name\">" + esc(name) + "</div>" +
       '<div class="meta">' + esc(fields) + "</div>" +
       '<div class="verdict">' + verdict + "</div></div></div>";
   }
@@ -484,7 +484,7 @@
         box.type = "checkbox";
         box.value = agenda.id;
         const text = document.createElement("span");
-        text.textContent = agenda.title + " (" + agenda.id + ") — связь: " +
+        text.textContent = agenda.title + " — связь: " +
           agenda["связь"] + ", сила: " + agenda["сила"] + ", решение: " + agenda["решение"];
         label.append(box, text);
         li.appendChild(label);
