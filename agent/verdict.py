@@ -1,9 +1,10 @@
-"""Фича 3 — Вердикт: выбранная человеком группа повесток -> итоговый отчёт."""
+﻿"""Фича 3 — Вердикт: выбранная человеком группа повесток -> итоговый отчёт."""
 import re
 from datetime import datetime
 from pathlib import Path
 
 from agent import llm
+from agent import agenda as agenda_feature
 
 BASE = Path(__file__).resolve().parent.parent
 AGENDAS = BASE / "data" / "agendas"
@@ -18,18 +19,10 @@ SECTIONS = (
 
 
 def list_agendas() -> list[dict]:
-    items = []
-    for path in sorted(AGENDAS.glob("*.md")):
-        text = path.read_text(encoding="utf-8")
-        tail = text.split("## 8. Вывод")[-1]
-        items.append({
-            "id": path.stem,
-            "title": _title(text) or path.stem,
-            "связь": _line(tail, "Связь:"),
-            "сила": _line(tail, "Сила связи:"),
-            "решение": _line(tail, "Решение:"),
-        })
-    return items
+    return [
+        {key: item[key] for key in ("id", "title", "связь", "сила", "решение")}
+        for item in agenda_feature.list_view()
+    ]
 
 
 def build_verdict(ids: list[str]) -> tuple[str, Path]:
@@ -100,13 +93,3 @@ def build_verdict(ids: list[str]) -> tuple[str, Path]:
     path = VERDICTS / "report.md"
     path.write_text(header + document.strip() + "\n", encoding="utf-8")
     return document, path
-
-
-def _title(text: str) -> str:
-    match = re.search(r"^# Повестка:\s*(.+)$", text, re.M)
-    return match.group(1).strip() if match else ""
-
-
-def _line(tail: str, label: str) -> str:
-    match = re.search(rf"^{re.escape(label)}\s*(.+)$", tail, re.M)
-    return match.group(1).strip() if match else ""

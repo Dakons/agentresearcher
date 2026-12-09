@@ -57,7 +57,7 @@ def api_agenda() -> dict:
 
 @app.get("/api/agendas")
 def api_agendas() -> dict:
-    items = verdict_feature.list_agendas()
+    items = agenda_feature.list_view()
     return {"count": len(items), "agendas": items}
 
 

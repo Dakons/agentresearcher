@@ -1,4 +1,4 @@
-﻿"""Фича 2 — Повестка: карточка -> ресерч западных новостей -> документ-повестка."""
+"""Фича 2 — Повестка: карточка -> ресерч западных новостей -> документ-повестка."""
 import json
 import re
 import time
@@ -57,6 +57,63 @@ def _generate_one(path: Path) -> dict:
     out = AGENDAS / f"{summary['listing_id']}.md"
     out.write_text(document, encoding="utf-8")
     return {**summary, "file": out.name}
+
+
+def list_view() -> list[dict]:
+    """Повестки с карточками товара для показа на странице."""
+    cards = {}
+    for path in list_cards():
+        card = json.loads(path.read_text(encoding="utf-8-sig"))
+        cards[str(card.get("listing_id") or "")] = card
+    items = []
+    for path in sorted(AGENDAS.glob("*.md")):
+        document = path.read_text(encoding="utf-8")
+        tail = document.split("## 8. Вывод")[-1]
+        card = cards.get(path.stem)
+        items.append({
+            "id": path.stem,
+            "title": (card or {}).get("title") or _doc_title(document) or path.stem,
+            "связь": _tail_line(tail, "Связь:"),
+            "сила": _tail_line(tail, "Сила связи:"),
+            "решение": _tail_line(tail, "Решение:"),
+            "card": _card_view(card),
+            "document": document,
+        })
+    return items
+
+
+def _card_view(card: dict | None) -> dict | None:
+    if not card:
+        return None
+    attributes = card.get("attributes_json") or {}
+    photos = card.get("photos_json") or []
+    photo = next((p.get("url_fullxfull") for p in photos if p.get("url_fullxfull")), None)
+    return {
+        "listing_id": card.get("listing_id"),
+        "title": card.get("title"),
+        "source_url": card.get("source_url"),
+        "photo": photo,
+        "photo_alt": photos[0].get("alt_text") if photos else None,
+        "price_minor": card.get("price_minor"),
+        "currency": card.get("currency"),
+        "currency_exponent": card.get("currency_exponent"),
+        "rating": card.get("listing_rating"),
+        "reviews": card.get("listing_review_count"),
+        "shop": card.get("seller_id"),
+        "materials": attributes.get("materials") or [],
+        "tags": (attributes.get("tags") or [])[:8],
+        "favourites": attributes.get("favourites"),
+    }
+
+
+def _doc_title(document: str) -> str:
+    match = re.search(r"^# Повестка:\s*(.+)$", document, re.M)
+    return match.group(1).strip() if match else ""
+
+
+def _tail_line(tail: str, label: str) -> str:
+    match = re.search(rf"^{re.escape(label)}\s*(.+)$", tail, re.M)
+    return match.group(1).strip() if match else ""
 
 
 def generate_agenda(card: dict) -> tuple[str, dict]:
