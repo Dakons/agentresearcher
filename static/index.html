@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Агент ДЗ 2</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; max-width: 900px; }
+  nav { display: flex; gap: 8px; border-bottom: 1px solid #ccc; margin-bottom: 20px; }
+  nav button { background: none; border: none; border-bottom: 3px solid transparent;
+               padding: 10px 16px; font: inherit; cursor: pointer; }
+  nav button.active { border-bottom-color: #2b6cb0; font-weight: 600; }
+  section { display: none; }
+  section.active { display: block; }
+  h2 { margin-top: 0; }
+  .error { color: #b00020; background: #fdeaea; padding: 8px 10px; border-radius: 4px; }
+  .muted { color: #666; font-size: 14px; }
+  ol li { margin: 4px 0; }
+  #verdict-list { list-style: none; padding: 0; margin: 12px 0; }
+  #verdict-list li { margin: 6px 0; }
+  #verdict-list label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+  .report { background: #f7f7f7; border: 1px solid #ddd; border-radius: 4px;
+            padding: 12px; white-space: pre-wrap; font-size: 13px; max-height: 480px;
+            overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Агент ДЗ 2</h1>
+
+<nav>
+  <button data-tab="queries" class="active">Запросы</button>
+  <button data-tab="agenda">Повестка</button>
+  <button data-tab="verdict">Вердикт</button>
+</nav>
+
+<section id="queries" class="active">
+  <h2>Запросы</h2>
+  <p>Тема на русском → список поисковых запросов.</p>
+  <form id="queries-form">
+    <input id="queries-topic" type="text" placeholder="например: подставка под геймпад" size="40" required>
+    <button type="submit">Построить запросы</button>
+  </form>
+  <p id="queries-error" class="error" hidden></p>
+  <ol id="queries-list"></ol>
+  <p id="queries-file" class="muted" hidden></p>
+</section>
+
+<section id="agenda">
+  <h2>Повестка</h2>
+  <p>Карточка из <code>data/cards</code> → повестка-документ в <code>data/agendas</code>.</p>
+  <button id="agenda-run">Сгенерировать повестки</button>
+  <p id="agenda-status" class="muted"></p>
+  <p id="agenda-error" class="error" hidden></p>
+  <ul id="agenda-list"></ul>
+</section>
+
+<section id="verdict">
+  <h2>Вердикт</h2>
+  <p>Выбранные повестки → итоговый отчёт в <code>data/verdicts</code>.</p>
+  <button id="verdict-refresh" type="button">Обновить список повесток</button>
+  <ul id="verdict-list"></ul>
+  <button id="verdict-run" type="button">Построить вердикт</button>
+  <p id="verdict-status" class="muted"></p>
+  <p id="verdict-error" class="error" hidden></p>
+  <pre id="verdict-report" class="report" hidden></pre>
+</section>
+
+<script>
+  const buttons = document.querySelectorAll("nav button");
+  for (const btn of buttons) {
+    btn.addEventListener("click", () => {
+      for (const b of buttons) b.classList.toggle("active", b === btn);
+      for (const s of document.querySelectorAll("section")) {
+        s.classList.toggle("active", s.id === btn.dataset.tab);
+      }
+    });
+  }
+
+  const qForm = document.getElementById("queries-form");
+  const qTopic = document.getElementById("queries-topic");
+  const qList = document.getElementById("queries-list");
+  const qError = document.getElementById("queries-error");
+  const qFile = document.getElementById("queries-file");
+
+  qForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    qError.hidden = true;
+    qFile.hidden = true;
+    qList.innerHTML = "";
+    const button = qForm.querySelector("button");
+    button.disabled = true;
+    button.textContent = "Думаю…";
+    try {
+      const response = await fetch("/api/queries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: qTopic.value }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+      for (const query of data.queries) {
+        const li = document.createElement("li");
+        li.textContent = query;
+        qList.appendChild(li);
+      }
+      qFile.textContent = "Сохранено: data/queries/" + data.file;
+      qFile.hidden = false;
+    } catch (error) {
+      qError.textContent = "Не получилось: " + error.message;
+      qError.hidden = false;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Построить запросы";
+    }
+  });
+
+  const aRun = document.getElementById("agenda-run");
+  const aStatus = document.getElementById("agenda-status");
+  const aError = document.getElementById("agenda-error");
+  const aList = document.getElementById("agenda-list");
+
+  aRun.addEventListener("click", async () => {
+    aError.hidden = true;
+    aList.innerHTML = "";
+    aRun.disabled = true;
+    aStatus.textContent = "Собираю новости и пишу повестки — это занимает пару минут…";
+    try {
+      const response = await fetch("/api/agenda", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+      for (const agenda of data.agendas) {
+        const li = document.createElement("li");
+        li.textContent = agenda.title + " → data/agendas/" + agenda.file +
+          " — связь: " + agenda["связь"] + ", сила: " + agenda["сила"] +
+          ", решение: " + agenda["решение"];
+        aList.appendChild(li);
+      }
+      aStatus.textContent = "Готово: повесток " + data.count;
+      loadAgendas();
+    } catch (error) {
+      aStatus.textContent = "";
+      aError.textContent = "Не получилось: " + error.message;
+      aError.hidden = false;
+    } finally {
+      aRun.disabled = false;
+    }
+  });
+
+  const vList = document.getElementById("verdict-list");
+  const vRun = document.getElementById("verdict-run");
+  const vRefresh = document.getElementById("verdict-refresh");
+  const vStatus = document.getElementById("verdict-status");
+  const vError = document.getElementById("verdict-error");
+  const vReport = document.getElementById("verdict-report");
+
+  async function loadAgendas() {
+    vError.hidden = true;
+    vList.innerHTML = "";
+    vReport.hidden = true;
+    try {
+      const response = await fetch("/api/agendas");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+      if (!data.agendas.length) {
+        vStatus.textContent = "Повесток пока нет — сгенерируйте их в разделе «Повестка».";
+        return;
+      }
+      vStatus.textContent = "Повесток доступно: " + data.count;
+      for (const agenda of data.agendas) {
+        const li = document.createElement("li");
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = agenda.id;
+        const text = document.createElement("span");
+        text.textContent = agenda.title + " (" + agenda.id + ") — связь: " +
+          agenda["связь"] + ", сила: " + agenda["сила"] + ", решение: " + agenda["решение"];
+        label.append(box, text);
+        li.appendChild(label);
+        vList.appendChild(li);
+      }
+    } catch (error) {
+      vStatus.textContent = "";
+      vError.textContent = "Не получилось: " + error.message;
+      vError.hidden = false;
+    }
+  }
+
+  vRefresh.addEventListener("click", loadAgendas);
+
+  vRun.addEventListener("click", async () => {
+    vError.hidden = true;
+    vReport.hidden = true;
+    const ids = [...vList.querySelectorAll("input:checked")].map((box) => box.value);
+    if (!ids.length) {
+      vError.textContent = "Выберите повестки для вердикта.";
+      vError.hidden = false;
+      return;
+    }
+    vRun.disabled = true;
+    vStatus.textContent = "Свожу повестки в отчёт…";
+    try {
+      const response = await fetch("/api/verdict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+      vReport.textContent = data.report;
+      vReport.hidden = false;
+      vStatus.textContent = "Сохранено: data/verdicts/" + data.file;
+    } catch (error) {
+      vStatus.textContent = "";
+      vError.textContent = "Не получилось: " + error.message;
+      vError.hidden = false;
+    } finally {
+      vRun.disabled = false;
+    }
+  });
+
+  loadAgendas();
+</script>
+</body>
+</html>

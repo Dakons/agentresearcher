@@ -1,0 +1,500 @@
+"""Фича 2 — Повестка: карточка -> ресерч западных новостей -> документ-повестка."""
+import json
+import re
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from urllib.parse import unquote
+
+import requests
+
+from agent import llm
+
+BASE = Path(__file__).resolve().parent.parent
+CARDS = BASE / "data" / "cards"
+AGENDAS = BASE / "data" / "agendas"
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
+GOOGLE_RSS = "https://news.google.com/rss/search"
+BING_RSS = "https://www.bing.com/news/search"
+WINDOW_DAYS = 90
+FALLBACK_WINDOW_DAYS = 365
+MAX_CANDIDATES = 40
+MAX_SELECTED = 8
+
+SECTIONS = (
+    "## 1. Карточка и суть товара",
+    "## 2. Что искали и что нашли",
+    "## 3. Отобранные новости",
+    "## 4. Факты новостного фона",
+    "## 5. Оценка связи",
+    "## 6. Риски и пробелы",
+    "## 7. Источники",
+    "## 8. Вывод",
+)
+
+
+# ------------------------------------------------------------------ entrypoints
+def list_cards() -> list[Path]:
+    CARDS.mkdir(parents=True, exist_ok=True)
+    return sorted(CARDS.glob("*.json"))
+
+
+def generate_all() -> list[dict]:
+    paths = list_cards()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(_generate_one, paths))
+
+
+def _generate_one(path: Path) -> dict:
+    card = json.loads(path.read_text(encoding="utf-8-sig"))
+    document, summary = generate_agenda(card)
+    AGENDAS.mkdir(parents=True, exist_ok=True)
+    out = AGENDAS / f"{summary['listing_id']}.md"
+    out.write_text(document, encoding="utf-8")
+    return {**summary, "file": out.name}
+
+
+def generate_agenda(card: dict) -> tuple[str, dict]:
+    listing_id = str(card.get("listing_id") or "").strip()
+    title = str(card.get("title") or "").strip()
+    if not listing_id or not title:
+        raise ValueError("Карточка без listing_id или title — повестку не построить.")
+
+    brief = _card_brief(card)
+    step1 = _step1(brief, title)
+    channel = {"ok": False, "errors": []}
+    candidates = _fetch_news(step1.get("запросы_en") or [], channel)
+    if not channel["ok"]:
+        raise llm.LLMError(
+            "Новостной канал недоступен: " + "; ".join(channel["errors"][:3])
+            + ". Повтори запуск через несколько минут."
+        )
+    selected = _step3(brief, step1, candidates)
+    facts = _step4(selected, title) if selected else []
+    verdict = _step5(brief, step1, selected, facts)
+    document = _step6(card, step1, candidates, selected, facts, verdict, channel)
+
+    summary = {
+        "listing_id": listing_id,
+        "title": title,
+        "связь": verdict["связь"],
+        "сила": verdict["сила"],
+        "решение": verdict["решение"],
+    }
+    return document, summary
+
+
+# ---------------------------------------------------------------------- step 1
+def _step1(brief: str, title: str) -> dict:
+    prompt = f"""Ты исследователь западного рынка товаров. Разбери карточку товара.
+
+{brief}
+
+Верни ТОЛЬКО JSON без markdown:
+{{"суть": "1-2 предложения: что это за товар и для кого",
+  "ниша": "ниша на западном рынке (англ. или рус., коротко)",
+  "сущности": ["персонажи/франшизы/технологии/материалы, за которые товар цепляется"],
+  "запросы_en": ["3-6 поисковых запросов на английском, чтобы найти новости этой ниши на Западе"]}}"""
+    data = _json_object(llm.call_deepseek(prompt, max_tokens=600), "шаг 1")
+    queries = [str(q).strip() for q in data.get("запросы_en") or [] if str(q).strip()]
+    if not queries:
+        queries = [title]
+    data["запросы_en"] = queries[:6]
+    return data
+
+
+# ---------------------------------------------------------------------- step 2
+def _fetch_news(queries: list[str], status: dict) -> list[dict]:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
+    queries = queries[:4]
+    items: list[dict] = []
+    with ThreadPoolExecutor(max_workers=len(queries) or 1) as pool:
+        for batch in pool.map(lambda q: _google_news(q, cutoff, status), queries):
+            items.extend(batch)
+    status["window"] = WINDOW_DAYS
+    status["channel"] = "Google News"
+    if not items:
+        # Bing ранжирует по релевантности, а не по свежести: окно шире, канал помечается в документе
+        wide = datetime.now(timezone.utc) - timedelta(days=FALLBACK_WINDOW_DAYS)
+        with ThreadPoolExecutor(max_workers=len(queries) or 1) as pool:
+            for batch in pool.map(lambda q: _bing_news(q, wide, status), queries):
+                items.extend(batch)
+        status["window"] = FALLBACK_WINDOW_DAYS
+        status["channel"] = "Bing News (запасной канал)"
+    if items:
+        status["ok"] = True
+    seen: set[str] = set()
+    unique = []
+    for item in sorted(items, key=lambda i: i["date"], reverse=True):
+        key = re.sub(r"\W+", "", item["title"].lower())
+        if key and key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique[:MAX_CANDIDATES]
+
+
+def _google_news(query: str, cutoff: datetime, status: dict) -> list[dict]:
+    try:
+        response = requests.get(
+            GOOGLE_RSS,
+            params={"q": f"{query} when:{WINDOW_DAYS}d", "hl": "en-US", "gl": "US",
+                    "ceid": "US:en"},
+            headers=UA,
+            timeout=15,
+        )
+    except requests.RequestException as exc:
+        status["errors"].append(f"google: {type(exc).__name__}")
+        return []
+    if response.status_code != 200:
+        status["errors"].append(f"google: HTTP {response.status_code}")
+        return []
+    status["ok"] = True
+    try:
+        return _rss_items(ET.fromstring(response.content), cutoff, decode_link=False)
+    except ET.ParseError:
+        status["errors"].append("google: битый RSS")
+        return []
+
+
+def _bing_news(query: str, cutoff: datetime, status: dict) -> list[dict]:
+    try:
+        response = requests.get(
+            BING_RSS,
+            params={"q": query, "format": "rss", "setlang": "en-US", "cc": "US"},
+            headers=UA,
+            timeout=20,
+        )
+        if response.status_code != 200:
+            status["errors"].append(f"bing: HTTP {response.status_code}")
+            return []
+        root = ET.fromstring(response.content)
+    except requests.RequestException as exc:
+        status["errors"].append(f"bing: {type(exc).__name__}")
+        return []
+    except ET.ParseError:
+        status["errors"].append("bing: битый RSS")
+        return []
+    status["ok"] = True
+    return _rss_items(root, cutoff, decode_link=True, with_summary=True)
+
+
+def _rss_items(root: ET.Element, cutoff: datetime, decode_link: bool,
+               with_summary: bool = False) -> list[dict]:
+    items = []
+    for node in root.findall(".//item"):
+        title = " ".join((node.findtext("title") or "").split())
+        link = (node.findtext("link") or "").strip()
+        source = node.find("source")
+        outlet = " ".join(((source.text if source is not None else None) or node.findtext("source") or "").split())
+        try:
+            published = parsedate_to_datetime(node.findtext("pubDate") or "").astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            continue
+        if not title or published < cutoff:
+            continue
+        summary = ""
+        if with_summary:
+            summary = " ".join(re.sub(r"<[^>]+>", " ", node.findtext("description") or "").split())
+        if decode_link:
+            link = _bing_target(link)
+            outlet = outlet or _domain(link)
+        items.append({
+            "title": title,
+            "source": outlet or "неизвестный источник",
+            "date": published,
+            "link": link,
+            "summary": summary[:400],
+        })
+    return items
+
+
+def _bing_target(link: str) -> str:
+    match = re.search(r"[?&]url=([^&]+)", link)
+    if match:
+        return unquote(match.group(1))
+    return link
+
+
+def _domain(link: str) -> str:
+    match = re.search(r"https?://([^/]+)", link)
+    return match.group(1) if match else ""
+
+
+# ---------------------------------------------------------------------- step 3
+def _step3(brief: str, step1: dict, candidates: list[dict]) -> list[dict]:
+    if not candidates:
+        return []
+    lines = [
+        f"{number}. {item['title']} — {item['source']}, {item['date']:%d.%m.%Y}"
+        + (f" — {item['summary']}" if item.get("summary") else "")
+        for number, item in enumerate(candidates, start=1)
+    ]
+    prompt = f"""Ты исследователь западного рынка товаров. Есть карточка товара и найденные западные новости.
+
+{brief}
+
+Суть товара: {step1.get('суть', '')}
+Ниша: {step1.get('ниша', '')}
+Сущности: {', '.join(str(x) for x in step1.get('сущности') or [])}
+
+Новости (нумерованный список, окно 90 дней):
+{chr(10).join(lines)}
+
+Отбери до {MAX_SELECTED} новостей, у которых есть настоящая связь с этим товаром
+(тот же товар/франшиза/тренд/событие, из-за которых его покупают). Если связь натянута — не бери.
+Верни ТОЛЬКО JSON:
+{{"отобрано": [{{"номер": 3, "почему": "одна фраза, в чём связь"}}]}}
+Если подходящих нет — {{"отобрано": []}}"""
+    data = _json_object(llm.call_deepseek(prompt, max_tokens=600), "шаг 3")
+    selected = []
+    for entry in data.get("отобрано") or []:
+        try:
+            item = candidates[int(entry["номер"]) - 1]
+        except (KeyError, ValueError, IndexError, TypeError):
+            continue
+        selected.append({**item, "why": str(entry.get("почему") or "").strip()})
+        if len(selected) == MAX_SELECTED:
+            break
+    return selected
+
+
+# ---------------------------------------------------------------------- step 4
+def _step4(selected: list[dict], title: str) -> list[dict]:
+    lines = [
+        f"[S{index}] {item['title']} — {item['source']}, {item['date']:%d.%m.%Y}"
+        + (f" — {item['summary']}" if item.get("summary") else "")
+        for index, item in enumerate(selected, start=1)
+    ]
+    prompt = f"""Ты исследователь западного рынка товаров. Товар: {title}.
+
+Отобранные западные новости:
+{chr(10).join(lines)}
+
+Сформулируй 5-12 фактов новостного фона, каждый — с маркерами источников.
+Жёсткие правила: факт должен опираться только на заголовок, анонс, СМИ и дату из списка выше.
+Не придумывай деталей статей, которых нет в анонсе. Если фактов меньше 5 — верни сколько есть.
+
+Верни ТОЛЬКО JSON:
+{{"факты": [{{"факт": "формулировка факта", "источники": ["S1", "S3"]}}]}}"""
+    data = _json_object(llm.call_deepseek(prompt, max_tokens=900), "шаг 4")
+    facts = []
+    for entry in data.get("факты") or []:
+        text = str(entry.get("факт") or "").strip()
+        refs = [str(x).strip() for x in entry.get("источники") or [] if str(x).strip()]
+        if text:
+            facts.append({"факт": text, "источники": refs})
+    return facts
+
+
+# ---------------------------------------------------------------------- step 5
+def _step5(brief: str, step1: dict, selected: list[dict], facts: list[dict]) -> dict:
+    news = [
+        f"[S{index}] {item['title']} — {item['source']}, {item['date']:%d.%m.%Y}"
+        for index, item in enumerate(selected, start=1)
+    ]
+    fact_lines = [f"- {entry['факт']} [{', '.join(entry['источники'])}]" for entry in facts]
+    no_news = not facts
+    prompt = f"""Ты исследователь западного рынка товаров. Оцени, есть ли у товара реальный новостной фон.
+
+{brief}
+
+Суть товара: {step1.get('суть', '')}
+Новостей отобрано: {len(selected)}
+
+Новости:
+{chr(10).join(news) if news else 'нет ни одной отобранной новости'}
+
+Факты:
+{chr(10).join(fact_lines) if fact_lines else 'фактов нет — новостей по нише не найдено'}
+
+{"ВАЖНО: новостей нет. Честно скажи «данных мало»: связь = нет, сила = нет, решение = drop." if no_news else ""}
+Сильная связь — товар прямо привязан к живому западному тренду/релизу/событию, и это видно по 3+ источникам.
+Средняя — связь есть, но повод локальный или источников мало. Слабая — упоминания косвенные.
+Нет — новостного фона по нише нет.
+
+Верни ТОЛЬКО JSON:
+{{"связь": "есть|нет",
+  "сила": "сильная|средняя|слабая|нет",
+  "подтверждает": "что подтверждает связь, со ссылками [S#]",
+  "опровергает": "что опровергает или ослабляет, со ссылками [S#]",
+  "риски": ["риск 1", "риск 2"],
+  "что_досмотреть": ["что проверить дополнительно"],
+  "решение": "keep|drop",
+  "обоснование": "1-3 предложения"}}"""
+    data = _json_object(llm.call_deepseek(prompt, max_tokens=900), "шаг 5")
+    verdict = {
+        "связь": "нет" if str(data.get("связь") or "").strip().lower() != "есть" else "есть",
+        "сила": str(data.get("сила") or "нет").strip().lower(),
+        "подтверждает": str(data.get("подтверждает") or "").strip(),
+        "опровергает": str(data.get("опровергает") or "").strip(),
+        "риски": [str(x).strip() for x in data.get("риски") or [] if str(x).strip()],
+        "что_досмотреть": [str(x).strip() for x in data.get("что_досмотреть") or [] if str(x).strip()],
+        "решение": "keep" if str(data.get("решение") or "").strip().lower() == "keep" else "drop",
+        "обоснование": str(data.get("обоснование") or "").strip(),
+    }
+    if no_news:
+        verdict.update({"связь": "нет", "сила": "нет", "решение": "drop"})
+    if verdict["сила"] not in ("сильная", "средняя", "слабая", "нет"):
+        verdict["сила"] = "нет"
+    if verdict["решение"] == "keep" and verdict["связь"] == "нет":
+        verdict["решение"] = "drop"
+    return verdict
+
+
+# ---------------------------------------------------------------------- step 6
+def _step6(card: dict, step1: dict, candidates: list[dict], selected: list[dict],
+           facts: list[dict], verdict: dict, channel: dict) -> str:
+    sources = [
+        f"[S{index}] {item['title']} — {item['source']}, {item['date']:%d.%m.%Y}, {item['link']}"
+        for index, item in enumerate(selected, start=1)
+    ]
+    fact_lines = [f"- {entry['факт']} [{', '.join(entry['источники'])}]" for entry in facts]
+    news_lines = [
+        f"[S{index}] {item['title']} — {item['source']}, {item['date']:%d.%m.%Y} — почему: {item['why']}"
+        for index, item in enumerate(selected, start=1)
+    ]
+    generation_date = datetime.now().strftime('%d.%m.%Y %H:%M')
+    window_days = channel.get('window', WINDOW_DAYS)
+    channel_name = channel.get('channel', 'Google News')
+
+    prompt = f"""Собери документ-повестку по карточке товара. Пиши по-русски, деловым языком.
+
+ДАННЫЕ:
+Карточка: {card.get('title')}
+listing_id: {card.get('listing_id')}
+ссылка: {card.get('source_url')}
+цена: {_price(card)}
+площадка: Etsy
+дата генерации: {generation_date}
+окно новостей: последние {window_days} дней, канал: {channel_name}, западные СМИ (en-US)
+
+Шаг 1 — суть: {step1.get('суть', '')}
+ниша: {step1.get('ниша', '')}
+сущности: {', '.join(str(x) for x in step1.get('сущности') or [])}
+запросы: {', '.join(step1.get('запросы_en') or [])}
+
+Шаг 2 — найдено кандидатов: {len(candidates)}, отобрано: {len(selected)} (окно {window_days} дней, канал {channel_name})
+
+Шаг 3 — отобранные новости:
+{chr(10).join(news_lines) if news_lines else 'новостей не отобрано'}
+
+Шаг 4 — факты:
+{chr(10).join(fact_lines) if fact_lines else 'фактов нет: новостей по нише не найдено (данных мало)'}
+
+Шаг 5 — вердикт: связь = {verdict['связь']}, сила = {verdict['сила']}, решение = {verdict['решение']}
+подтверждает: {verdict['подтверждает']}
+опровергает: {verdict['опровергает']}
+риски: {'; '.join(verdict['риски']) or 'не выявлены'}
+что досмотреть: {'; '.join(verdict['что_досмотреть']) or 'досматривать нечего'}
+обоснование: {verdict['обоснование']}
+
+Источники:
+{chr(10).join(sources) if sources else 'источников нет'}
+
+ФОРМАТ (соблюдай дословно заголовки и порядок):
+# Повестка: <title>
+
+**Карточка:** <listing_id> — <ссылка>
+**Площадка:** Etsy
+**Цена:** <цена>
+**Дата генерации:** <дата>
+**Окно новостей:** последние {window_days} дней, канал: {channel_name}, западные СМИ
+
+## 1. Карточка и суть товара
+<абзац: что за товар, ниша, сущности; в конце вывод шага 1: по каким запросам искали и почему>
+
+## 2. Что искали и что нашли
+<перечисли запросы ДОСЛОВНО из блока «запросы» выше, окно, сколько новостей пришло и отобрано; вывод шага 2>
+
+## 3. Отобранные новости
+<список: [S#] Заголовок — СМИ, дата, ссылка — почему отобрано; вывод шага 3>
+
+## 4. Факты новостного фона
+<5-12 пунктов, каждый с маркером [S#]; если фактов нет — честно «данных мало: новостей по нише не найдено»; вывод шага 4>
+
+## 5. Оценка связи
+<сила связи, обоснование со [S#], отдельно что подтверждает и что опровергает>
+
+## 6. Риски и пробелы
+<риски и обязательный пункт «что досмотреть»>
+
+## 7. Источники
+<нумерованный список [S#] Название — СМИ, дата, URL; только те, что есть выше>
+
+## 8. Вывод
+Связь: <есть|нет>
+Сила связи: <сильная|средняя|слабая|нет>
+Решение: <keep|drop>
+<1-3 предложения обоснования>
+
+Требования: ничего не выдумывать сверх данных; в разделах 4 и 5 каждое утверждение с [S#].
+Документ компактный: не длиннее 550 слов, пункты кратко, без повторов.
+Верни только Markdown документа."""
+    document = llm.call_deepseek(prompt, max_tokens=2600)
+    if not _valid(document):
+        repair = f"""Документ ниже не соответствует обязательному формату. Приведи его к формату,
+ничего не выдумывая, и верни только Markdown.
+
+Обязательные заголовки по порядку:
+{chr(10).join(SECTIONS)}
+
+В конце раздела 8 должны быть три строки:
+Связь: {verdict['связь']}
+Сила связи: {verdict['сила']}
+Решение: {verdict['решение']}
+
+Документ:
+{document}"""
+        document = llm.call_deepseek(repair, max_tokens=2600)
+    if not _valid(document):
+        raise llm.LLMError("DeepSeek не собрал повестку по структуре contracts.md — запусти ещё раз.")
+    return document.strip() + "\n"
+
+
+def _valid(document: str) -> bool:
+    if not all(section in document for section in SECTIONS):
+        return False
+    tail = document.split("## 8. Вывод")[-1]
+    return all(marker in tail for marker in ("Связь:", "Сила связи:", "Решение:"))
+
+
+# ----------------------------------------------------------------------- utils
+def _card_brief(card: dict) -> str:
+    attributes = card.get("attributes_json") or {}
+    tags = attributes.get("tags") or []
+    materials = attributes.get("materials") or []
+    description = " ".join(str(card.get("description") or "").split())[:1200]
+    return f"""Карточка товара:
+название: {card.get('title')}
+описание: {description}
+категория: {card.get('physical_type')} / {card.get('relevance')}
+цена: {_price(card)}
+теги: {', '.join(str(t) for t in tags[:15])}
+материалы: {', '.join(str(m) for m in materials)}
+площадка: Etsy (западный маркетплейс)"""
+
+
+def _price(card: dict) -> str:
+    price = card.get("price_minor")
+    currency = card.get("currency") or ""
+    exponent = card.get("currency_exponent")
+    if not isinstance(price, (int, float)) or not isinstance(exponent, int):
+        return "не указана"
+    return f"{price / (10 ** exponent):.2f} {currency}".strip()
+
+
+def _json_object(text: str, step: str) -> dict:
+    match = re.search(r"\{.*\}", text, re.S)
+    if not match:
+        raise llm.LLMError(f"DeepSeek вернул не JSON на {step}: {text[:200]}")
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError as exc:
+        raise llm.LLMError(f"DeepSeek вернул битый JSON на {step}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise llm.LLMError(f"DeepSeek вернул не объект на {step}.")
+    return data
