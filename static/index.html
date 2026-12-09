@@ -51,6 +51,19 @@
   .report { background: #f7f7f7; border: 1px solid #ddd; border-radius: 4px;
             padding: 12px; white-space: pre-wrap; font-size: 13px; max-height: 520px;
             overflow: auto; }
+  .verdict-doc { border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin: 18px 0; }
+  .verdict-doc h3 { margin: 0 0 12px; font-size: 18px; }
+  .verdict-doc .block h4 { font-size: 16px; }
+  .verdict-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                   gap: 14px; margin-top: 12px; }
+  .mini { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; font-size: 14px;
+          display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: start; }
+  .mini img { width: 84px; height: 84px; object-fit: cover; border-radius: 6px; background: #edf2f7; }
+  .mini.no-photo { grid-template-columns: 1fr; }
+  .mini .name { font-weight: 600; margin-bottom: 4px; }
+  .mini .meta { color: #4a5568; font-size: 12px; }
+  .mini.skipped { background: #fbfbfb; border-style: dashed; }
+  .mini .why { color: #718096; font-size: 12px; margin-top: 6px; }
 </style>
 </head>
 <body>
@@ -91,7 +104,7 @@
   <button id="verdict-run" type="button">Построить вердикт</button>
   <p id="verdict-status" class="muted"></p>
   <p id="verdict-error" class="error" hidden></p>
-  <pre id="verdict-report" class="report" hidden></pre>
+  <div id="verdict-report" hidden></div>
 </section>
 
 <script>
@@ -293,6 +306,41 @@
   const vError = document.getElementById("verdict-error");
   const vReport = document.getElementById("verdict-report");
 
+  function miniCard(item, skipped) {
+    const card = item.card;
+    const photo = card && card.photo
+      ? '<img src="' + esc(card.photo) + '" alt="' + esc(card.photo_alt || card.title) + '" loading="lazy">'
+      : "";
+    const name = card ? card.title : item.title;
+    const price = card ? priceText(card) : "цена неизвестна";
+    const shop = card && card.shop ? "магазин " + card.shop : "магазин неизвестен";
+    const verdict = "связь: " + esc(item["связь"]) + " · сила: " + esc(item["сила"]) +
+      " · решение: " + esc(item["решение"]);
+    const why = skipped
+      ? '<div class="why">не вошла в сводку — досмотреть отдельно</div>'
+      : "";
+    return '<div class="mini' + (photo ? "" : " no-photo") + (skipped ? " skipped" : "") + '">' +
+      photo + "<div><div class=\"name\">" + esc(name) + "</div>" +
+      '<div class="meta">' + esc(price) + " · " + esc(shop) + "</div>" +
+      '<div class="meta">' + verdict + "</div>" + why + "</div></div>";
+  }
+
+  function renderVerdict(data) {
+    const sections = splitDocument(data.report)
+      .map((section) => '<div class="block"><h4>' + esc(section.title) + "</h4>" +
+        renderBody(section.body.join("\n")) + "</div>")
+      .join("");
+    const items = (data.items || []).map((item) => miniCard(item, false)).join("");
+    const skipped = (data.skipped || []).map((item) => miniCard(item, true)).join("");
+    vReport.innerHTML = '<div class="verdict-doc"><h3>Товары в этом вердикте</h3>' +
+      '<div class="verdict-cards">' + items + "</div>" +
+      (skipped ? '<h3 style="margin-top:18px">Не вошли в вердикт</h3>' +
+        '<div class="verdict-cards">' + skipped + "</div>" : "") +
+      "<hr style=\"margin:18px 0;border:none;border-top:1px solid #e2e8f0\">" +
+      sections + "</div>";
+    vReport.hidden = false;
+  }
+
   async function loadAgendas() {
     vError.hidden = true;
     vList.innerHTML = "";
@@ -347,8 +395,7 @@
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
-      vReport.textContent = data.report;
-      vReport.hidden = false;
+      renderVerdict(data);
       vStatus.textContent = "Сохранено: data/verdicts/" + data.file;
     } catch (error) {
       vStatus.textContent = "";

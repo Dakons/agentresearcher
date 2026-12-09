@@ -71,4 +71,14 @@ def api_verdict(request: VerdictRequest) -> dict:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"file": path.name, "ids": request.ids, "report": report}
+    chosen = [i.strip() for i in request.ids if i.strip()]
+    view = {item["id"]: item for item in agenda_feature.list_view()}
+    short = ("id", "title", "связь", "сила", "решение", "card")
+    return {
+        "file": path.name,
+        "ids": chosen,
+        "report": report,
+        "items": [{key: view[i][key] for key in short} for i in chosen if i in view],
+        "skipped": [{key: view[i][key] for key in short}
+                    for i in view if i not in chosen],
+    }
