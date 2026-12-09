@@ -63,6 +63,8 @@
   .inline-card .name { font-weight: 600; margin-bottom: 4px; }
   .inline-card .meta { color: #4a5568; font-size: 12px; }
   .inline-card .verdict { color: #2a4365; font-size: 13px; margin-top: 4px; }
+  .li { font-size: 14px; line-height: 1.55; margin: 2px 0; }
+  .li .dot { color: #2b6cb0; font-weight: 700; }
 
   .progress { border: 1px solid #bee3f8; background: #ebf8ff; border-radius: 8px;
               padding: 12px 14px; font-size: 14px; margin: 14px 0; }
@@ -394,32 +396,66 @@
       '<div class="verdict">' + verdict + "</div></div></div>";
   }
 
+  const CARD_MARK = /\[\[card:(\d+)\]\]/g;
+
+  // Текст вердикта рендерится блоками; карточка ставится после блока (или после пункта
+  // списка), в котором о ней речь, — сам текст при этом не режется на куски.
+  function renderRich(text, cardFor) {
+    const lines = String(text).replace(/\r\n/g, "\n").split("\n");
+    const html = [];
+    let buffer = null;
+    const flush = () => {
+      if (!buffer) return;
+      html.push(buffer.html + buffer.cards.map(cardFor).join(""));
+      buffer = null;
+    };
+    for (const raw of lines) {
+      const line = raw.trim();
+      const marks = [...line.matchAll(CARD_MARK)].map((match) => match[1]);
+      const clean = line.replace(CARD_MARK, "").trim();
+      const meaningful = clean.replace(/^[.,;:!?…—–\-\s]+$/, "");
+      if (!meaningful) {
+        if (marks.length && buffer) {
+          buffer.cards.push(...marks);
+        } else if (marks.length) {
+          flush();
+          html.push(marks.map(cardFor).join(""));
+        } else {
+          flush();
+        }
+        continue;
+      }
+      flush();
+      const item = clean.match(/^(-|\d+\.)\s+(.*)$/);
+      buffer = {
+        html: item
+          ? '<div class="li"><span class="dot">•</span> ' + inline(item[2]) + "</div>"
+          : "<p>" + inline(clean) + "</p>",
+        cards: marks.slice(),
+      };
+    }
+    flush();
+    return html.join("");
+  }
+
   function renderVerdict(data) {
     const map = new Map([...(data.items || []), ...(data.skipped || [])]
       .map((item) => [String(item.id), item]));
+    const chosen = new Set((data.items || []).map((item) => String(item.id)));
     const placed = new Set();
-    const cardHtml = (id, skipped) => {
+    const cardFor = (id) => {
       const key = String(id);
       if (placed.has(key) || !map.has(key)) return "";
       placed.add(key);
-      return inlineCard(map.get(key), skipped);
+      return inlineCard(map.get(key), !chosen.has(key));
     };
     const sections = splitDocument(data.report).map((section) => {
       const body = section.body.join("\n");
-      const parts = body.split(/(\[\[card:\d+\]\])/);
-      let html = "";
-      for (const part of parts) {
-        const mark = part.match(/\[\[card:(\d+)\]\]/);
-        if (mark) {
-          html += cardHtml(mark[1], false);
-        } else {
-          html += part.trim() ? renderBody(part) : "";
-        }
-      }
+      let html = renderRich(body, cardFor);
       // карточки, упомянутые в тексте без метки, — прикрепляем к этому же разделу
       for (const id of new Set(body.match(/\b\d{6,}\b/g) || [])) {
         if (map.has(id) && !body.includes("[[card:" + id + "]]")) {
-          html += cardHtml(id, false);
+          html += cardFor(id);
         }
       }
       return '<div class="block"><h4>' + esc(section.title) + "</h4>" + html + "</div>";

@@ -124,7 +124,10 @@ ID_IN_TEXT = re.compile(r"\b(\d{6,})\b")
 
 
 def _place_cards(document: str, items: dict) -> str:
-    """Каждая упомянутая карточка получает метку [[card:ID]] прямо у своего абзаца."""
+    """Каждая упомянутая карточка получает метку [[card:ID]] прямо у своего абзаца.
+
+    Ненайденные (не упомянутые моделью) метки уходят в конец «Что досмотреть», а не в топ.
+    """
     out: list[str] = []
     placed: set[str] = set()
     for line in document.split("\n"):
@@ -140,9 +143,10 @@ def _place_cards(document: str, items: dict) -> str:
     missing = [card_id for card_id in items if card_id not in placed]
     if missing:
         marks = "\n".join(f"[[card:{card_id}]]" for card_id in missing)
-        if "## Кого брать" in text:
-            before, after = text.split("## Кого брать", 1)
-            text = before.rstrip() + "\n\n" + marks + "\n\n## Кого брать" + after
+        if "## Что досмотреть" in text:
+            before, after = text.split("## Что досмотреть", 1)
+            text = (before + "## Что досмотреть" + after.rstrip() + "\n\n"
+                    + "Досмотреть отдельно (в сводку не вошли):\n" + marks)
         else:
             text += "\n\n" + marks
     return text
