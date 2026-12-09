@@ -1,0 +1,108 @@
+{
+  "study_id": "50177b78-abb5-4aed-905c-106a6aef43eb",
+  "physical_type": "physical",
+  "relevance": "relevant",
+  "price_kind": "fixed",
+  "processing_status": "succeeded",
+  "classification_json": {
+    "compatibility": null,
+    "features": {},
+    "physical_type": "physical",
+    "print_method": null,
+    "relevance": "relevant"
+  },
+  "classification_evidence_json": {
+    "rules_version": "r1",
+    "source": "plan_classification_rules"
+  },
+  "price_high_minor": null,
+  "currency_exponent": 2,
+  "listing_rating": null,
+  "listing_review_count": null,
+  "field_status_json": {
+    "badges": "missing",
+    "converted_price": "missing",
+    "description": "observed",
+    "listing_rating": "missing",
+    "listing_review_count": "missing",
+    "price": "observed",
+    "title": "observed"
+  },
+  "observation_ids_json": [
+    "ac780935-f3e9-52c7-8fec-e080bc8c49b5"
+  ],
+  "observed_at": "2026-12-09T12:00:00.000Z",
+  "query_ids_json": [
+    "2f45cd2e-1339-42e8-be2b-03ceca86c62b"
+  ],
+  "coverage_ids_json": [],
+  "selected_for_review": false,
+  "selection_reason": "not_selected",
+  "eligible_for_ranking": false,
+  "activity_n30": null,
+  "observed_n30": null,
+  "sustained_n90": null,
+  "sustained_active_windows": null,
+  "sustained_floor": null,
+  "growth_absolute": null,
+  "growth_relative_pct": null,
+  "quality_weighted": null,
+  "negative_review_share": null,
+  "metric_details_json": [],
+  "listing_id": "6214381027",
+  "seller_id": "55120934",
+  "title": "Speckled Stoneware Coffee Mug, Handmade Ceramic Cup, 12 oz",
+  "description": "Hand-thrown speckled stoneware mug with a comfortable handle and a satin glaze. Holds 12 oz, dishwasher and microwave safe. Each piece is slightly different.",
+  "price_minor": 3800,
+  "currency": "USD",
+  "photos_json": [
+    {
+      "alt_text": "Handmade speckled stoneware coffee mug with satin glaze on a wooden table",
+      "full_height": 3000,
+      "full_width": 2250
+    }
+  ],
+  "attributes_json": {
+    "converted_price": null,
+    "dimensions": {
+      "item_dimensions_unit": "in",
+      "item_height": 4.0,
+      "item_length": 3.5,
+      "item_width": 3.5
+    },
+    "favourites": 1204,
+    "has_variations": true,
+    "language": "en-US",
+    "listing_type": "physical",
+    "materials": [
+      "stoneware",
+      "glaze"
+    ],
+    "personalisation": {
+      "is_customizable": true,
+      "is_personalizable": true
+    },
+    "processing_days": {
+      "max": 10,
+      "min": 5
+    },
+    "state": "active",
+    "tags": [
+      "ceramic mug",
+      "stoneware mug",
+      "handmade cup",
+      "pottery mug",
+      "coffee lover gift",
+      "kitchen decor",
+      "speckled glaze",
+      "12 oz mug",
+      "housewarming gift",
+      "coffee cup",
+      "wheel thrown",
+      "ceramic cup"
+    ],
+    "taxonomy_id": "1152",
+    "url_kind": "derived_permalink"
+  },
+  "source_url": "https://www.etsy.com/listing/6214381027"
+}

@@ -122,6 +122,9 @@
   .card.no-photo { grid-template-columns: 1fr; }
   .card img { width: 220px; height: 220px; object-fit: cover; border-radius: 6px;
               background: #edf2f7; display: block; }
+  .card .photo-empty { width: 220px; height: 220px; border-radius: 6px; background: #edf2f7;
+                       display: flex; align-items: center; justify-content: center;
+                       color: #a0aec0; font-size: 12px; text-align: center; padding: 8px; }
   .card h3 { margin: 0 0 8px; font-size: 18px; line-height: 1.3; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
             gap: 8px 18px; margin: 0 0 10px; }
@@ -195,6 +198,7 @@
     main.container { padding-top: var(--space-5); padding-bottom: var(--space-8); }
     .card { grid-template-columns: minmax(0, 1fr); }
     .card img { width: 100%; max-width: 240px; height: auto; aspect-ratio: 1 / 1; }
+    .card .photo-empty { width: 100%; max-width: 240px; height: 140px; }
     .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
@@ -454,7 +458,7 @@
       : "";
     const photo = card.photo
       ? '<img src="' + esc(card.photo) + '" alt="' + esc(card.photo_alt || card.title) + '" loading="lazy">'
-      : "";
+      : '<div class="photo-empty">нет фото в данных</div>';
     return '<div class="card' + (card.photo ? "" : " no-photo") + '">' + photo +
       '<div><h3>' + esc(card.title) + "</h3>" +
       '<div class="fields">' + fields + "</div>" + tags + link + "</div></div>";

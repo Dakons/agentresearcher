@@ -1,0 +1,109 @@
+{
+  "study_id": "50177b78-abb5-4aed-905c-106a6aef43eb",
+  "physical_type": "physical",
+  "relevance": "relevant",
+  "price_kind": "fixed",
+  "processing_status": "succeeded",
+  "classification_json": {
+    "compatibility": null,
+    "features": {},
+    "physical_type": "physical",
+    "print_method": null,
+    "relevance": "relevant"
+  },
+  "classification_evidence_json": {
+    "rules_version": "r1",
+    "source": "plan_classification_rules"
+  },
+  "price_high_minor": null,
+  "currency_exponent": 2,
+  "listing_rating": null,
+  "listing_review_count": null,
+  "field_status_json": {
+    "badges": "missing",
+    "converted_price": "missing",
+    "description": "observed",
+    "listing_rating": "missing",
+    "listing_review_count": "missing",
+    "price": "observed",
+    "title": "observed"
+  },
+  "observation_ids_json": [
+    "ac780935-f3e9-52c7-8fec-e080bc8c49b5"
+  ],
+  "observed_at": "2026-12-09T12:00:00.000Z",
+  "query_ids_json": [
+    "2f45cd2e-1339-42e8-be2b-03ceca86c62b"
+  ],
+  "coverage_ids_json": [],
+  "selected_for_review": false,
+  "selection_reason": "not_selected",
+  "eligible_for_ranking": false,
+  "activity_n30": null,
+  "observed_n30": null,
+  "sustained_n90": null,
+  "sustained_active_windows": null,
+  "sustained_floor": null,
+  "growth_absolute": null,
+  "growth_relative_pct": null,
+  "quality_weighted": null,
+  "negative_review_share": null,
+  "metric_details_json": [],
+  "listing_id": "6214421889",
+  "seller_id": "70215584",
+  "title": "Soy Candle Vanilla and Sandalwood, 8 oz Amber Jar, Hand Poured",
+  "description": "Hand-poured soy wax candle with vanilla and sandalwood notes, cotton wick, 45 hour burn time. Amber glass jar with a wooden lid. Phthalate-free fragrance.",
+  "price_minor": 2400,
+  "currency": "USD",
+  "photos_json": [
+    {
+      "alt_text": "Hand poured soy candle in an amber jar with a wooden lid and dried oranges",
+      "full_height": 2800,
+      "full_width": 2240
+    }
+  ],
+  "attributes_json": {
+    "converted_price": null,
+    "dimensions": {
+      "item_dimensions_unit": "in",
+      "item_height": 3.5,
+      "item_length": 2.8,
+      "item_width": 2.8
+    },
+    "favourites": 890,
+    "has_variations": true,
+    "language": "en-US",
+    "listing_type": "physical",
+    "materials": [
+      "soy wax",
+      "cotton wick",
+      "glass"
+    ],
+    "personalisation": {
+      "is_customizable": false,
+      "is_personalizable": false
+    },
+    "processing_days": {
+      "max": 5,
+      "min": 2
+    },
+    "state": "active",
+    "tags": [
+      "soy candle",
+      "vanilla candle",
+      "sandalwood candle",
+      "hand poured candle",
+      "amber jar candle",
+      "cozy gift",
+      "home fragrance",
+      "8 oz candle",
+      "wooden lid",
+      "self care gift",
+      "housewarming gift",
+      "scented candle"
+    ],
+    "taxonomy_id": "1228",
+    "url_kind": "derived_permalink"
+  },
+  "source_url": "https://www.etsy.com/listing/6214421889"
+}

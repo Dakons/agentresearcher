@@ -1,0 +1,108 @@
+{
+  "study_id": "50177b78-abb5-4aed-905c-106a6aef43eb",
+  "physical_type": "physical",
+  "relevance": "relevant",
+  "price_kind": "fixed",
+  "processing_status": "succeeded",
+  "classification_json": {
+    "compatibility": null,
+    "features": {},
+    "physical_type": "physical",
+    "print_method": null,
+    "relevance": "relevant"
+  },
+  "classification_evidence_json": {
+    "rules_version": "r1",
+    "source": "plan_classification_rules"
+  },
+  "price_high_minor": null,
+  "currency_exponent": 2,
+  "listing_rating": null,
+  "listing_review_count": null,
+  "field_status_json": {
+    "badges": "missing",
+    "converted_price": "missing",
+    "description": "observed",
+    "listing_rating": "missing",
+    "listing_review_count": "missing",
+    "price": "observed",
+    "title": "observed"
+  },
+  "observation_ids_json": [
+    "ac780935-f3e9-52c7-8fec-e080bc8c49b5"
+  ],
+  "observed_at": "2026-12-09T12:00:00.000Z",
+  "query_ids_json": [
+    "2f45cd2e-1339-42e8-be2b-03ceca86c62b"
+  ],
+  "coverage_ids_json": [],
+  "selected_for_review": false,
+  "selection_reason": "not_selected",
+  "eligible_for_ranking": false,
+  "activity_n30": null,
+  "observed_n30": null,
+  "sustained_n90": null,
+  "sustained_active_windows": null,
+  "sustained_floor": null,
+  "growth_absolute": null,
+  "growth_relative_pct": null,
+  "quality_weighted": null,
+  "negative_review_share": null,
+  "metric_details_json": [],
+  "listing_id": "6214390455",
+  "seller_id": "61988271",
+  "title": "Macrame Wall Hanging, Boho Nursery Decor, Large Woven Tapestry",
+  "description": "Large hand-knotted macrame wall hanging on a natural wooden dowel. Made from 100% cotton cord, 32 x 40 inches. Perfect for a nursery, bedroom or above the sofa.",
+  "price_minor": 6450,
+  "currency": "USD",
+  "photos_json": [
+    {
+      "alt_text": "Large cream macrame wall hanging with fringe on a wooden dowel in a boho room",
+      "full_height": 3000,
+      "full_width": 2375
+    }
+  ],
+  "attributes_json": {
+    "converted_price": null,
+    "dimensions": {
+      "item_dimensions_unit": "in",
+      "item_height": 40.0,
+      "item_length": 32.0,
+      "item_width": 0.5
+    },
+    "favourites": 3560,
+    "has_variations": true,
+    "language": "en-US",
+    "listing_type": "physical",
+    "materials": [
+      "cotton cord",
+      "wood"
+    ],
+    "personalisation": {
+      "is_customizable": false,
+      "is_personalizable": false
+    },
+    "processing_days": {
+      "max": 14,
+      "min": 7
+    },
+    "state": "active",
+    "tags": [
+      "macrame wall hanging",
+      "boho decor",
+      "nursery decor",
+      "woven tapestry",
+      "wall art",
+      "macrame decor",
+      "bedroom decor",
+      "cotton cord",
+      "large wall hanging",
+      "boho wall art",
+      "living room decor",
+      "housewarming gift"
+    ],
+    "taxonomy_id": "1097",
+    "url_kind": "derived_permalink"
+  },
+  "source_url": "https://www.etsy.com/listing/6214390455"
+}
