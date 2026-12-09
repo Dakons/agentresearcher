@@ -464,10 +464,18 @@
   const VERDICT_LABEL = /^\s*(Связь|Сила связи|Решение)\s*:/;
 
   function agendaReason(agenda) {
-    const section = splitDocument(agenda.document)
-      .find((item) => /^8\./.test(item.title) || /вывод/i.test(item.title));
+    const sections = splitDocument(agenda.document);
+    const wanted = keyOf(agenda["решение"]) === "keep"
+      ? /почему это будут покупать/i
+      : /почему это не будут покупать/i;
+    const section = sections.find((item) => wanted.test(item.title))
+      || sections.find((item) => /^9\./.test(item.title) || /вывод/i.test(item.title));
     if (!section) return "";
-    return section.body.filter((line) => !VERDICT_LABEL.test(line)).join("\n").trim();
+    return section.body
+      .filter((line) => !VERDICT_LABEL.test(line))
+      .map((line) => line.replace(/^[-*]\s+/, ""))
+      .join("\n")
+      .trim();
   }
 
   function humanSection(title, body, agenda) {
