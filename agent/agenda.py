@@ -1,6 +1,7 @@
 ﻿"""Фича 2 — Повестка: карточка -> ресерч западных новостей -> документ-повестка."""
 import json
 import re
+import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -69,8 +70,12 @@ def generate_agenda(card: dict) -> tuple[str, dict]:
     channel = {"ok": False, "errors": []}
     candidates = _fetch_news(step1.get("запросы_en") or [], channel)
     if not channel["ok"]:
+        time.sleep(5)
+        channel = {"ok": False, "errors": []}
+        candidates = _fetch_news(step1.get("запросы_en") or [], channel)
+    if not channel["ok"]:
         raise llm.LLMError(
-            "Новостной канал недоступен: " + "; ".join(channel["errors"][:3])
+            "Новостной канал недоступен: " + "; ".join(channel["errors"][:4])
             + ". Повтори запуск через несколько минут."
         )
     selected = _step3(brief, step1, candidates)
