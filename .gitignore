@@ -11,3 +11,4 @@ data/verdicts/*.md
 !data/verdicts/.gitkeep
 data/queries/*.json
 !data/queries/.gitkeep
+data/logs/
