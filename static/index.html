@@ -125,6 +125,11 @@
   .card .photo-empty { width: 220px; height: 220px; border-radius: 6px; background: #edf2f7;
                        display: flex; align-items: center; justify-content: center;
                        color: #a0aec0; font-size: 12px; text-align: center; padding: 8px; }
+  .log-box { margin: 12px 0; }
+  .log-box summary { cursor: pointer; color: #4a5568; font-size: 14px; }
+  .log { background: #1a202c; color: #e2e8f0; font-size: 12px; line-height: 1.5;
+         padding: 10px 12px; border-radius: 6px; max-height: 260px; overflow: auto;
+         white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; }
   .note { background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 6px;
           padding: 10px 14px; margin: 0 0 14px; }
   .note p { margin: 0 0 6px; font-size: 14px; }
@@ -229,9 +234,14 @@
     <input id="queries-topic" class="input" type="text" placeholder="например: подставка под геймпад" required>
     <button type="submit" class="btn btn-primary">Построить запросы</button>
   </form>
+  <p id="queries-status" class="muted"></p>
   <p id="queries-error" class="error" hidden></p>
   <ol id="queries-list"></ol>
   <p id="queries-file" class="muted" hidden></p>
+  <details class="log-box">
+    <summary>Журнал работы агента (последние строки)</summary>
+    <pre id="queries-log" class="log"></pre>
+  </details>
 </section>
 
 <section id="agenda" class="tab">
@@ -246,6 +256,10 @@
   <p id="agenda-status" class="muted"></p>
   <p id="agenda-error" class="error" hidden></p>
   <div id="agenda-progress" class="progress" hidden></div>
+  <details class="log-box">
+    <summary>Журнал работы агента (последние строки)</summary>
+    <pre id="agenda-log" class="log"></pre>
+  </details>
   <div id="agendas"></div>
 </section>
 
@@ -556,19 +570,50 @@
   const qError = document.getElementById("queries-error");
   const qFile = document.getElementById("queries-file");
 
-  qForm.addEventListener("submit", async (event) => {
+  const qStatus = document.getElementById("queries-status");
+  const qLog = document.getElementById("queries-log");
+
+  async function loadLog(target) {
+    if (!target) return;
+    try {
+      const response = await fetch("/api/log");
+      const data = await response.json();
+      target.textContent = (data.lines || []).join("\n") || "(журнал пуст)";
+      target.scrollTop = target.scrollHeight;
+    } catch (error) {
+      target.textContent = "Журнал недоступен: " + error.message;
+    }
+  }
+
+  function watchLog(target) {
+    if (!target) return () => {};
+    loadLog(target);
+    const timer = setInterval(() => loadLog(target), 2000);
+    return () => clearInterval(timer);
+  }
+
+    qForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     qError.hidden = true;
     qFile.hidden = true;
+    qStatus.textContent = "";
     qList.innerHTML = "";
     const button = qForm.querySelector("button");
+    const startedAt = Date.now();
     button.disabled = true;
-    button.textContent = "Думаю…";
+    button.textContent = "Думаю… 0 с";
+    const tick = setInterval(() => {
+      button.textContent = "Думаю… " + Math.round((Date.now() - startedAt) / 1000) + " с";
+    }, 1000);
+    const stopLog = watchLog(qLog);
+    const controller = new AbortController();
+    const guard = setTimeout(() => controller.abort(), 130000);
     try {
       const response = await fetch("/api/queries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ topic: qTopic.value }),
+        signal: controller.signal,
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
@@ -577,14 +622,21 @@
         li.textContent = query;
         qList.appendChild(li);
       }
+      qStatus.textContent = "Запросов: " + data.queries.length + " (не больше 10).";
       qFile.textContent = "Сохранено: data/queries/" + data.file;
       qFile.hidden = false;
     } catch (error) {
-      qError.textContent = "Не получилось: " + error.message;
+      qError.textContent = error.name === "AbortError"
+        ? "DeepSeek не ответил за 130 секунд — запрос прерван. Проверь журнал ниже и повтори."
+        : "Не получилось: " + error.message;
       qError.hidden = false;
     } finally {
+      clearTimeout(guard);
+      clearInterval(tick);
+      stopLog();
       button.disabled = false;
       button.textContent = "Построить запросы";
+      loadLog(qLog);
     }
   });
 
@@ -598,6 +650,8 @@
     aRun.disabled = true;
     aStatus.textContent = "";
     startProgress("Повестки", aProgress);
+    const aLogBox = document.getElementById("agenda-log");
+    const stopAgendaLog = watchLog(aLogBox);
     try {
       const response = await fetch("/api/agenda", { method: "POST" });
       const data = await response.json();
@@ -613,6 +667,8 @@
       aError.hidden = false;
     } finally {
       aRun.disabled = false;
+      stopAgendaLog();
+      loadLog(document.getElementById("agenda-log"));
     }
   });
 

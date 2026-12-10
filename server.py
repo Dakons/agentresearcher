@@ -1,4 +1,5 @@
 """FastAPI: маршруты + раздача одной страницы."""
+import time
 from pathlib import Path
 
 import requests
@@ -7,6 +8,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from agent import agenda as agenda_feature
+from agent import journal
 from agent import llm
 from agent import progress
 from agent import queries as queries_feature
@@ -37,10 +39,14 @@ def api_queries(request: TopicRequest) -> dict:
     topic = request.topic.strip()
     if not topic:
         raise HTTPException(status_code=400, detail="Введите тему.")
+    journal.write(f"HTTP: /api/queries «{topic}»")
+    started = time.monotonic()
     try:
         queries, path = queries_feature.generate_queries(topic)
     except llm.LLMError as exc:
+        journal.write(f"HTTP: /api/queries ошибка за {time.monotonic() - started:.1f} с — {exc}")
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    journal.write(f"HTTP: /api/queries готово за {time.monotonic() - started:.1f} с")
     return {"topic": topic, "queries": queries, "file": path.name}
 
 
@@ -95,6 +101,11 @@ def api_photo(u: str) -> Response:
 @app.get("/api/progress")
 def api_progress() -> dict:
     return progress.snapshot()
+
+
+@app.get("/api/log")
+def api_log(limit: int = 80) -> dict:
+    return {"lines": journal.tail(max(1, min(200, limit)))}
 
 
 @app.post("/api/verdict")
