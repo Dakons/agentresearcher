@@ -1,8 +1,9 @@
 """FastAPI: маршруты + раздача одной страницы."""
 from pathlib import Path
 
+import requests
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from agent import agenda as agenda_feature
@@ -25,7 +26,10 @@ class VerdictRequest(BaseModel):
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(BASE / "static" / "index.html")
+    return FileResponse(
+        BASE / "static" / "index.html",
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
 
 
 @app.post("/api/queries")
@@ -59,7 +63,33 @@ def api_agenda() -> dict:
 @app.get("/api/agendas")
 def api_agendas() -> dict:
     items = agenda_feature.list_view()
-    return {"count": len(items), "agendas": items}
+    cards = agenda_feature.list_cards()
+    return {
+        "count": len(items),
+        "agendas": items,
+        "cards_total": len(cards),
+        "cards_dir": str(agenda_feature.CARDS),
+    }
+
+
+@app.get("/api/photo")
+def api_photo(u: str) -> Response:
+    """Отдаём фото карточки через свой сервер: браузер не упирается в защиту Etsy от хотлинка."""
+    if not u.startswith(("https://i.etsystatic.com/", "https://img.etsystatic.com/")):
+        raise HTTPException(status_code=400, detail="Неподдерживаемый адрес картинки.")
+    try:
+        response = requests.get(
+            u, timeout=20, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.etsy.com/"}
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Картинка недоступна: {exc}") from exc
+    if response.status_code != 200 or not response.content:
+        raise HTTPException(status_code=502, detail="Картинка не загрузилась с площадки.")
+    return Response(
+        content=response.content,
+        media_type=response.headers.get("content-type", "image/jpeg"),
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.get("/api/progress")

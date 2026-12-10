@@ -125,6 +125,11 @@
   .card .photo-empty { width: 220px; height: 220px; border-radius: 6px; background: #edf2f7;
                        display: flex; align-items: center; justify-content: center;
                        color: #a0aec0; font-size: 12px; text-align: center; padding: 8px; }
+  .note { background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 6px;
+          padding: 10px 14px; margin: 0 0 14px; }
+  .note p { margin: 0 0 6px; font-size: 14px; }
+  .note p:last-child { margin-bottom: 0; }
+  .note code { word-break: break-all; }
   .card h3 { margin: 0 0 8px; font-size: 18px; line-height: 1.3; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
             gap: 8px 18px; margin: 0 0 10px; }
@@ -231,7 +236,12 @@
 
 <section id="agenda" class="tab">
   <h2>Повестка</h2>
-  <p>Карточка из <code>data/cards</code> → повестка-документ в <code>data/agendas</code>.</p>
+  <div class="note">
+    <p>Карточки товаров кладутся JSON-файлами (по одной карточке на файл) в папку
+      <code id="agenda-path">data/cards</code> в папке проекта на этом компьютере.
+      Из неё агент читает карточки, а повестки пишет в <code>data/agendas</code>.</p>
+    <p>Загружено карточек: <strong id="agenda-cards">…</strong>.</p>
+  </div>
   <button id="agenda-run" type="button" class="btn btn-primary">Сгенерировать повестки</button>
   <p id="agenda-status" class="muted"></p>
   <p id="agenda-error" class="error" hidden></p>
@@ -437,6 +447,13 @@
       '</span><span class="value">' + esc(shown) + "</span></div>";
   }
 
+  function photoFallback(img) {
+    const box = document.createElement("div");
+    box.className = "photo-empty";
+    box.textContent = "фото не загрузилось";
+    img.replaceWith(box);
+  }
+
   function renderCard(card) {
     if (!card) {
       return '<p class="muted">Карточки нет в data/cards — показана только повестка.</p>';
@@ -457,7 +474,8 @@
       ? '<p class="tags">' + esc(card.tags.join(" · ")) + "</p>"
       : "";
     const photo = card.photo
-      ? '<img src="' + esc(card.photo) + '" alt="' + esc(card.photo_alt || card.title) + '" loading="lazy">'
+      ? '<img src="/api/photo?u=' + encodeURIComponent(card.photo) + '" alt="' + esc(card.photo_alt || card.title) +
+        '" loading="lazy" onerror="photoFallback(this)">'
       : '<div class="photo-empty">нет фото в данных</div>';
     return '<div class="card' + (card.photo ? "" : " no-photo") + '">' + photo +
       '<div><h3>' + esc(card.title) + "</h3>" +
@@ -506,12 +524,23 @@
 
   async function renderAgendasPage() {
     const holder = document.getElementById("agendas");
+    const pathLabel = document.getElementById("agenda-path");
+    const countLabel = document.getElementById("agenda-cards");
     try {
       const response = await fetch("/api/agendas");
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+      if (data.cards_dir) pathLabel.textContent = data.cards_dir;
+      countLabel.textContent = String(data.cards_total ?? 0);
+      if (!data.cards_total) {
+        holder.innerHTML = '<p class="muted">В папке карточек пока пусто: положите ' +
+          "JSON-карточки в " + esc(data.cards_dir || "data/cards") + " и нажмите " +
+          "«Сгенерировать повестки».</p>";
+        return;
+      }
       if (!data.agendas.length) {
-        holder.innerHTML = '<p class="muted">Повесток пока нет — нажмите «Сгенерировать повестки».</p>';
+        holder.innerHTML = '<p class="muted">Карточек загружено: ' + data.cards_total +
+          ", повесток пока нет — нажмите «Сгенерировать повестки».</p>";
         return;
       }
       holder.innerHTML = data.agendas.map(renderAgendaView).join("");
