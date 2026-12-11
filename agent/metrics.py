@@ -42,9 +42,14 @@ def load_rows(path: Path | None = None) -> list[dict]:
 
 
 def _runs(rows: list[dict]) -> dict[str, dict]:
-    """Прогоны по run_id с их строками-карточками. Порядок — как в журнале."""
+    """Прогоны по run_id с их строками-карточками. Порядок — как в журнале.
+
+    Строки повторов (event="повтор") в агрегаты не попадают и новых прогонов не создают.
+    """
     runs: dict[str, dict] = {}
     for row in rows:
+        if row.get("event") not in (RUN_EVENT, CARD_EVENT):
+            continue
         run_id = str(row.get("run_id") or "")
         run = runs.setdefault(run_id, {"run_id": run_id, "started": "", "cards": []})
         if row.get("event") == RUN_EVENT and not run["started"]:

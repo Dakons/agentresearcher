@@ -91,6 +91,54 @@ def _generate_one(path: Path, run_id: str = "") -> dict:
     return {**summary, "file": out.name}
 
 
+def _card_path(card_id: str) -> Path | None:
+    """Файл карточки по listing_id или по имени файла."""
+    card_id = str(card_id or "").strip()
+    if not card_id:
+        return None
+    for path in list_cards():
+        if path.stem == card_id:
+            return path
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if str(data.get("listing_id") or "") == card_id:
+            return path
+    return None
+
+
+def repeat_one(card_id: str) -> dict:
+    """Повтор одной карточки: перегенерировать повестку и записать событие «повтор».
+
+    Строка повтора живёт отдельно от строк-карточек прогона, поэтому метрики не меняет.
+    """
+    path = _card_path(card_id)
+    if path is None:
+        raise ValueError(f"Карточка {str(card_id or '').strip() or '(пусто)'} не найдена в data/cards.")
+    started = time.monotonic()
+    listing_id = path.stem
+    run_id = ""
+    progress.start("Повтор", 1)
+    try:
+        card = json.loads(path.read_text(encoding="utf-8-sig"))
+        listing_id = str(card.get("listing_id") or path.stem)
+        run_id = logger.repeat_run_id(listing_id)
+        progress.event(f"{listing_id}: повторяю карточку")
+        document, summary = generate_agenda(card, listing_id)
+        AGENDAS.mkdir(parents=True, exist_ok=True)
+        out = AGENDAS / f"{summary['listing_id']}.md"
+        out.write_text(document, encoding="utf-8")
+    except Exception as exc:
+        logger.repeat_event(listing_id, "", _ms(started), status="error",
+                            error_type=logger.classify(exc), run_id=run_id)
+        progress.finish(str(exc))
+        raise
+    logger.repeat_event(listing_id, summary["решение"], _ms(started), "ok", run_id=run_id)
+    progress.finish()
+    return {**summary, "file": out.name, "run_id": run_id}
+
+
 def list_view() -> list[dict]:
     """Повестки с карточками товара для показа на странице."""
     cards = {}

@@ -109,6 +109,30 @@ def error_event(card_id: str, exc: BaseException, duration_ms: int | None = None
                       status="error", error_type=classify(exc), run_id=run_id)
 
 
+def repeat_run_id(card_id: str) -> str:
+    """Метка повтора: <базовый>-retry, где база — последний прогон с ошибкой по этой карточке."""
+    card_id = str(card_id)
+    rows = _rows()
+    base = ""
+    for row in rows:
+        if str(row.get("card_id") or "") != card_id:
+            continue
+        if row.get("event") == "карточка" and str(row.get("status") or "") == "error":
+            base = str(row.get("run_id") or "")
+    if not base:
+        # ошибки не было — берём последний прогон, а если журнала нет, текущее время
+        runs = [str(row.get("run_id") or "") for row in rows if row.get("event") == "старт прогона"]
+        base = runs[-1] if runs else datetime.now().strftime("%Y%m%dT%H%M%S")
+    return f"{base}-retry"
+
+
+def repeat_event(card_id: str, verdict: str = "", duration_ms: int | None = None,
+                 status: str = "ok", error_type: str = "", run_id: str = "") -> None:
+    """Повтор одной карточки: отдельное событие «повтор», в метрики не попадает и не дедуплицируется."""
+    _write("повтор", run_id=run_id or repeat_run_id(card_id), card_id=str(card_id),
+           verdict=verdict, duration_ms=duration_ms, status=status, error_type=error_type)
+
+
 def classify(exc: BaseException) -> str:
     """Тип ошибки по исключению — только из списка llm|parser|timeout|empty_response."""
     name = type(exc).__name__.lower()

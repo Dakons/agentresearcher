@@ -11,6 +11,7 @@ from agent import agenda as agenda_feature
 from agent import importer
 from agent import journal
 from agent import llm
+from agent import metrics
 from agent import progress
 from agent import queries as queries_feature
 from agent import verdict as verdict_feature
@@ -30,6 +31,10 @@ class ImportRequest(BaseModel):
 
 class VerdictRequest(BaseModel):
     ids: list[str] = []
+
+
+class CardRequest(BaseModel):
+    card_id: str = ""
 
 
 @app.get("/")
@@ -76,13 +81,32 @@ def api_agenda() -> dict:
 def api_agendas() -> dict:
     items = agenda_feature.list_view()
     cards = agenda_feature.list_cards()
+    last_events = _last_card_events()
+    card_rows = importer.refresh_status()["cards"]
+    for card in card_rows:
+        card["last_event"] = last_events.get(str(card["card_id"]), {})
     return {
         "count": len(items),
         "agendas": items,
         "cards_total": len(cards),
         "cards_dir": str(agenda_feature.CARDS),
-        "cards": importer.refresh_status()["cards"],
+        "cards": card_rows,
     }
+
+
+def _last_card_events() -> dict[str, dict]:
+    """Самое свежее событие по карточке среди «карточка» и «повтор» — для статуса строки."""
+    latest: dict[str, dict] = {}
+    for row in metrics.load_rows():
+        if row.get("event") not in ("карточка", "повтор"):
+            continue
+        latest[str(row.get("card_id") or "")] = {
+            "status": str(row.get("status") or ""),
+            "error_type": str(row.get("error_type") or ""),
+            "event": str(row.get("event") or ""),
+            "ts": str(row.get("ts") or ""),
+        }
+    return latest
 
 
 @app.get("/api/source")
@@ -104,6 +128,20 @@ def api_import(request: ImportRequest) -> dict:
         f"HTTP: /api/import добавлено {result['added_count']} (просили {result['requested']}), "
         f"карточек всего {result['cards_total']}, доступно ещё {result['available_after']}"
     )
+    return result
+
+
+@app.post("/api/agenda/card")
+def api_agenda_card(request: CardRequest) -> dict:
+    """Повторить одну карточку: перегенерировать повестку и записать событие «повтор»."""
+    journal.write(f"HTTP: /api/agenda/card повтор карточки {request.card_id}")
+    try:
+        result = agenda_feature.repeat_one(request.card_id)
+    except llm.LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    journal.write(f"HTTP: /api/agenda/card готово: {result['listing_id']} — {result['file']}")
     return result
 
 

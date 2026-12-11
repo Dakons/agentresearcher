@@ -113,6 +113,11 @@
   .cards-status .cid { color: #718096; font-variant-numeric: tabular-nums; min-width: 92px; }
   .cards-status .state-ok { color: #1d6f5c; font-weight: 600; margin-left: auto; }
   .cards-status .state-no { color: #9b2c2c; font-weight: 600; margin-left: auto; }
+  .cards-status .state-error { color: #9b2c2c; font-weight: 600; margin-left: auto; }
+  .btn-mini { font: inherit; font-size: 12px; padding: 2px 9px; border-radius: 6px;
+              border: 1px solid #c9ced6; background: #fff; cursor: pointer; }
+  .btn-mini:hover { background: #f2f4f7; }
+  .btn-mini:disabled { opacity: .55; cursor: default; }
   #agenda-run { margin-bottom: var(--space-4); }
   #verdict-refresh { margin-bottom: var(--space-3); }
   #verdict-run { margin-top: var(--space-3); }
@@ -600,6 +605,25 @@
     }
   }
 
+  const ERROR_LABELS = {
+    llm: "сбой DeepSeek", parser: "битая карточка", timeout: "таймаут",
+    empty_response: "пустой ответ",
+  };
+
+  // Статус строки — самое свежее событие карточки: ошибка важнее наличия повестки.
+  function cardStatus(card) {
+    const event = card.last_event || {};
+    if (event.status === "error") {
+      return {
+        cls: "state-error",
+        text: "ошибка: " + (ERROR_LABELS[event.error_type] || event.error_type || "сбой"),
+        failed: true,
+      };
+    }
+    if (card.agenda_exists) return { cls: "state-ok", text: "повестка есть", failed: false };
+    return { cls: "state-no", text: "в работе", failed: false };
+  }
+
   function renderCardsStatus(cards) {
     const holder = document.getElementById("cards-status");
     if (!holder) return;
@@ -608,11 +632,15 @@
         "кнопкой выше.</li>";
       return;
     }
-    holder.innerHTML = cards.map((card) =>
-      '<li><span class="cid">' + esc(card.card_id) + "</span>" +
-      "<span>" + esc(card.title || "без названия") + "</span>" +
-      '<span class="' + (card.agenda_exists ? "state-ok" : "state-no") + '">' +
-      (card.agenda_exists ? "повестка есть" : "повестки нет") + "</span></li>").join("");
+    holder.innerHTML = cards.map((card) => {
+      const state = cardStatus(card);
+      return '<li><span class="cid">' + esc(card.card_id) + "</span>" +
+        "<span>" + esc(card.title || "без названия") + "</span>" +
+        (state.failed
+          ? '<button class="btn-mini" data-repeat="' + esc(card.card_id) + '">повторить</button>'
+          : "") +
+        '<span class="' + state.cls + '">' + esc(state.text) + "</span></li>";
+    }).join("");
   }
 
   async function renderAgendasPage() {
@@ -761,6 +789,40 @@
       loadLog(document.getElementById("agenda-log"));
     }
   });
+
+  // Кнопка «повторить» у строки, где последнее событие карточки — ошибка.
+  const cardsHolder = document.getElementById("cards-status");
+  if (cardsHolder) {
+    cardsHolder.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-repeat]");
+      if (!button) return;
+      const cardId = button.dataset.repeat;
+      button.disabled = true;
+      button.textContent = "повторяю…";
+      iError.hidden = true;
+      iStatus.textContent = "";
+      try {
+        const response = await fetch("/api/agenda/card", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ card_id: cardId }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Ошибка повтора");
+        iStatus.textContent = "повтор готов: " + cardId + " — повестка перезаписана (" +
+          data.file + ")";
+        await renderAgendasPage();
+        loadAgendas();
+        loadSource();
+        loadLog(document.getElementById("agenda-log"));
+      } catch (error) {
+        iError.textContent = "Не получилось повторить карточку: " + error.message;
+        iError.hidden = false;
+        button.disabled = false;
+        button.textContent = "повторить";
+      }
+    });
+  }
 
   aRun.addEventListener("click", async () => {
     aError.hidden = true;
