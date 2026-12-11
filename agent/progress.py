@@ -55,6 +55,7 @@ def snapshot() -> dict:
             "total": _state["total"],
             "events": list(_state["events"][-14:]),
             "count": len(_state["events"]),
+            "running": bool(_state["started"]) and not _state["finished"],
             "finished": _state["finished"],
             "error": _state["error"],
         }

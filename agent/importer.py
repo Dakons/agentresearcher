@@ -120,16 +120,25 @@ def _card(row: sqlite3.Row, query_ids: list[str]) -> dict:
     }
 
 
-def _read_card(path: Path) -> tuple[str, str, str]:
-    """id, название и время наблюдения карточки из самого файла (имя файла — запасной вариант)."""
+def _read_card(path: Path) -> tuple[str, str, str, str]:
+    """id, название, время наблюдения и фото карточки (имя файла — запасной вариант)."""
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        return path.stem, "", ""
+        return path.stem, "", "", ""
+    photos = data.get("photos_json") or []
+    photo = ""
+    if isinstance(photos, list):
+        for item in photos:
+            url = item.get("url_fullxfull") if isinstance(item, dict) else None
+            if url:
+                photo = str(url)
+                break
     return (
         str(data.get("listing_id") or path.stem),
         str(data.get("title") or ""),
         str(data.get("observed_at") or ""),
+        photo,
     )
 
 
@@ -187,7 +196,7 @@ def refresh_status() -> dict:
     """Пересчитывает data/metrics/status.json: по каждой карточке — есть повестка или нет."""
     cards = []
     for path in sorted(CARDS.glob("*.json")):
-        card_id, title, observed_at = _read_card(path)
+        card_id, title, observed_at, photo = _read_card(path)
         cards.append({
             "card_id": card_id,
             # импортёр всегда называет файл listing_id, вручную положенные карточки — иначе
@@ -196,6 +205,7 @@ def refresh_status() -> dict:
                                  for name in {card_id, path.stem}),
             "title": title,
             "observed_at": observed_at,
+            "photo": photo,
         })
     # сначала те, у которых повестки ещё нет, внутри — от свежих карточек к старым
     cards.sort(key=lambda card: card["card_id"])

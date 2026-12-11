@@ -120,6 +120,9 @@
   .btn-mini:hover { background: #f2f4f7; }
   .btn-mini:disabled { opacity: .55; cursor: default; }
   .pick-stub { display: inline-block; width: 13px; }
+  .cards-status .thumb { width: 36px; height: 36px; border-radius: 6px; object-fit: cover;
+                         background: #eef1f5; flex: 0 0 auto; }
+  .cards-status .thumb-empty { display: inline-block; }
   .modal { position: fixed; inset: 0; background: rgba(18, 22, 30, .45);
            display: flex; align-items: center; justify-content: center; z-index: 50; }
   .modal[hidden] { display: none; }
@@ -629,6 +632,7 @@
   let lastSource = null;
   let lastCards = [];
   let busy = false;
+  let serverRunning = false;
   const picked = new Set();
 
   async function loadSource() {
@@ -653,6 +657,12 @@
       if (data.error) errorLine.textContent = data.error;
       lastSource = data;
       updateHints();
+      // Без базы парсера брать карточки неоткуда: кнопка и поле неактивны.
+      const connected = Boolean(data.connected);
+      const importRun = document.getElementById("import-run");
+      const importCount = document.getElementById("import-count");
+      if (importRun) importRun.disabled = !connected;
+      if (importCount) importCount.disabled = !connected;
     } catch (error) {
       errorLine.hidden = false;
       errorLine.textContent = "Счётчики базы недоступны: " + error.message;
@@ -703,7 +713,7 @@
       ? "Перезапишет повестки выбранных карточек (" + chosen + ")."
       : "Ничего не выбрано — перезапишет повестки всех карточек, у которых они уже есть (" +
         ready + ").";
-    regen.disabled = busy || (chosen === 0 && ready === 0);
+    regen.disabled = busy || serverRunning || (chosen === 0 && ready === 0);
     if (chosen === 0 && ready === 0) {
       hint.textContent = "Повесток ещё нет — перезаписывать нечего. Сначала соберите их.";
     }
@@ -713,10 +723,29 @@
     const reset = document.getElementById("cards-reset");
     const hint = document.getElementById("reset-hint");
     if (!reset || !hint) return;
-    reset.disabled = busy;
-    hint.textContent = busy
+    const running = busy || serverRunning;
+    reset.disabled = running;
+    hint.textContent = running
       ? "Идёт прогон: дождитесь завершения, потом обнуляйте выборку."
       : "Удалит карточки в работе и повестки; демо-карточки и журнал метрик останутся.";
+  }
+
+  // Настоящее состояние прогона берём с сервера: клик по кнопке — не единственный способ его начать.
+  async function refreshRunState() {
+    try {
+      const response = await fetch("/api/progress");
+      if (!response.ok) return;
+      const data = await response.json();
+      const running = Boolean(data.running);
+      if (running !== serverRunning) {
+        serverRunning = running;
+        updateResetGuard();
+        updateRegenHint();
+        if (!running) loadSource();
+      }
+    } catch (error) {
+      /* сеть мигнула — оставляем прошлое состояние */
+    }
   }
 
   const ERROR_LABELS = {
@@ -765,11 +794,15 @@
     const hiddenCount = filtered.length - shown.length;
     holder.innerHTML = shown.map((card) => {
       const state = cardStatus(card);
+      const photo = card.photo
+        ? '<img class="thumb" loading="lazy" alt="" src="/api/photo?u=' +
+          encodeURIComponent(card.photo) + '">'
+        : '<span class="thumb thumb-empty"></span>';
       const checkbox = card.agenda_exists
         ? '<input type="checkbox" data-pick="' + esc(card.card_id) + '"' +
           (picked.has(String(card.card_id)) ? " checked" : "") + ">"
         : '<span class="pick-stub"></span>';
-      return "<li>" + checkbox + '<span class="cid">' + esc(card.card_id) + "</span>" +
+      return "<li>" + checkbox + photo + '<span class="cid">' + esc(card.card_id) + "</span>" +
         "<span>" + esc(card.title || "без названия") + "</span>" +
         (state.failed
           ? '<button class="btn-mini" data-repeat="' + esc(card.card_id) + '">повторить</button>'
@@ -922,7 +955,7 @@
       iError.textContent = "Не получилось взять карточки: " + error.message;
       iError.hidden = false;
     } finally {
-      iRun.disabled = false;
+      iRun.disabled = !(lastSource && lastSource.connected);
       iRun.textContent = "Взять ещё";
       loadLog(document.getElementById("agenda-log"));
     }
@@ -938,6 +971,7 @@
       button.disabled = true;
       button.textContent = "повторяю…";
       busy = true;
+      updateResetGuard();
       iError.hidden = true;
       iStatus.textContent = "";
       try {
@@ -981,6 +1015,7 @@
   aRun.addEventListener("click", async () => {
     aError.hidden = true;
     busy = true;
+      updateResetGuard();
     aRun.disabled = true;
     aStatus.textContent = "";
     startProgress("Повестки", aProgress);
@@ -1022,6 +1057,7 @@
       aError.hidden = true;
       aStatus.textContent = "";
       busy = true;
+      updateResetGuard();
       rRun.disabled = true;
       rHint.textContent = "Перегенерирую повестки…";
       startProgress("Повестки", aProgress);
@@ -1077,6 +1113,7 @@
       resetError.hidden = true;
       resetStatus.textContent = "Обнуляю…";
       busy = true;
+      updateResetGuard();
       try {
         const response = await fetch("/api/cards/reset", {
           method: "POST",
@@ -1286,6 +1323,8 @@
   renderAgendasPage();
   loadAgendas();
   loadSource();
+  refreshRunState();
+  setInterval(refreshRunState, 2500);
 </script>
 </body>
 </html>
