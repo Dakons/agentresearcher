@@ -3,3 +3,5 @@ uvicorn[standard]==0.56.0
 python-dotenv==1.2.4
 requests==2.34.2
 streamlit==1.68.0
+pandas
+altair
