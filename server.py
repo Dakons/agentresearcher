@@ -37,6 +37,10 @@ class CardRequest(BaseModel):
     card_id: str = ""
 
 
+class AgendaRequest(BaseModel):
+    only_missing: bool = False
+
+
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(
@@ -62,9 +66,10 @@ def api_queries(request: TopicRequest) -> dict:
 
 
 @app.post("/api/agenda")
-def api_agenda() -> dict:
+def api_agenda(request: AgendaRequest | None = None) -> dict:
+    only_missing = bool(request.only_missing) if request else False
     try:
-        results = agenda_feature.generate_all()
+        results = agenda_feature.generate_all(only_missing=only_missing)
     except llm.LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:

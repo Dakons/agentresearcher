@@ -50,9 +50,29 @@ def list_cards() -> list[Path]:
     return sorted(CARDS.glob("*.json"))
 
 
-def generate_all() -> list[dict]:
+def cards_without_agenda() -> list[Path]:
+    """Карточки в работе, по которым повестки ещё нет."""
+    missing = []
+    for path in list_cards():
+        card_id = path.stem
+        try:
+            card_id = str(json.loads(path.read_text(encoding="utf-8-sig")).get("listing_id")
+                          or path.stem)
+        except (OSError, ValueError):
+            pass
+        if not (AGENDAS / f"{card_id}.md").exists() and not (AGENDAS / f"{path.stem}.md").exists():
+            missing.append(path)
+    return missing
+
+
+def generate_all(only_missing: bool = False) -> list[dict]:
     try:
-        paths = list_cards()
+        paths = cards_without_agenda() if only_missing else list_cards()
+        if not paths:
+            raise ValueError(
+                "Неразобранных карточек нет: по всем карточкам в работе повестка уже есть."
+                if only_missing else "В data/cards нет карточек: положите их и повторите."
+            )
         run_id = logger.start_run()
         progress.start("Повестки", len(paths))
         progress.event(f"карточек в работе: {len(paths)}")

@@ -112,8 +112,9 @@
                      font-size: 14px; padding: 5px 0; border-bottom: 1px solid #edf2f7; }
   .cards-status .cid { color: #718096; font-variant-numeric: tabular-nums; min-width: 92px; }
   .cards-status .state-ok { color: #1d6f5c; font-weight: 600; margin-left: auto; }
-  .cards-status .state-no { color: #9b2c2c; font-weight: 600; margin-left: auto; }
+  .cards-status .state-work { color: #b7791f; font-weight: 600; margin-left: auto; }
   .cards-status .state-error { color: #9b2c2c; font-weight: 600; margin-left: auto; }
+  .hint { font-size: 13px; margin: 2px 0 14px; max-width: 760px; }
   .btn-mini { font: inherit; font-size: 12px; padding: 2px 9px; border-radius: 6px;
               border: 1px solid #c9ced6; background: #fff; cursor: pointer; }
   .btn-mini:hover { background: #f2f4f7; }
@@ -278,13 +279,17 @@
            aria-label="Сколько новых карточек взять">
     <span class="muted">карточек из базы парсера</span>
   </div>
+  <p id="import-hint" class="muted hint"></p>
   <p id="import-status" class="muted"></p>
   <p id="import-error" class="error" hidden></p>
   <details class="log-box" open>
-    <summary>Карточки в работе: у каких уже есть повестка</summary>
+    <summary id="cards-summary">Карточки в работе</summary>
+    <input id="cards-search" class="input" type="search" placeholder="Поиск по названию или id…"
+           style="max-width:320px; margin:8px 0;">
     <ul id="cards-status" class="cards-status"></ul>
   </details>
-  <button id="agenda-run" type="button" class="btn btn-primary">Сгенерировать повестки</button>
+  <button id="agenda-run" type="button" class="btn btn-primary">Собрать повестки по неразобранным</button>
+  <p id="agenda-hint" class="muted hint"></p>
   <p id="agenda-status" class="muted"></p>
   <p id="agenda-error" class="error" hidden></p>
   <div id="agenda-progress" class="progress" hidden></div>
@@ -579,6 +584,9 @@
       (requested > 50 ? ". За раз берём не больше 50 — нажмите «Взять ещё» ещё раз." : "");
   }
 
+  let lastSource = null;
+  let agendaRunning = false;
+
   async function loadSource() {
     const dbLine = document.getElementById("source-db");
     const cardsLine = document.getElementById("source-cards");
@@ -599,9 +607,36 @@
         (data.can_take === null || data.can_take === undefined ? "—" : data.can_take);
       errorLine.hidden = !data.error;
       if (data.error) errorLine.textContent = data.error;
+      lastSource = data;
+      updateHints();
     } catch (error) {
       errorLine.hidden = false;
       errorLine.textContent = "Счётчики базы недоступны: " + error.message;
+    }
+  }
+
+  // Подписи под кнопками: что именно сделает действие прямо сейчас (спека §3).
+  function updateHints() {
+    const data = lastSource || {};
+    const importHint = document.getElementById("import-hint");
+    const agendaHint = document.getElementById("agenda-hint");
+    if (importHint) {
+      if (data.can_take === null || data.can_take === undefined) {
+        importHint.textContent = "База парсера недоступна — взять новые карточки не получится.";
+      } else {
+        const asked = Math.max(1, Number(iCount.value) || 10);
+        const take = Math.min(asked, 50, data.can_take);
+        importHint.textContent = "Добавит " + take + " новых карточек (не считая уже лежащие " +
+          data.cards_total + "). Из " + data.can_take + " доступных останется " +
+          Math.max(0, data.can_take - take) + "." +
+          (asked > 50 ? " За раз берём не больше 50 — повторите ещё раз." : "");
+      }
+    }
+    if (agendaHint) {
+      agendaHint.textContent = data.pending
+        ? "Обработает только карточки без повестки (сейчас " + data.pending + ")."
+        : "Неразобранных карточек нет — по всем карточкам в работе повестка уже есть.";
+      if (!agendaRunning) aRun.disabled = !data.pending;
     }
   }
 
@@ -621,18 +656,34 @@
       };
     }
     if (card.agenda_exists) return { cls: "state-ok", text: "повестка есть", failed: false };
-    return { cls: "state-no", text: "в работе", failed: false };
+    return { cls: "state-work", text: "в работе", failed: false };
   }
 
   function renderCardsStatus(cards) {
     const holder = document.getElementById("cards-status");
     if (!holder) return;
+    const summary = document.getElementById("cards-summary");
+    if (summary) {
+      const total = (cards || []).length;
+      const ready = (cards || []).filter((card) => card.agenda_exists).length;
+      const failed = (cards || []).filter((card) =>
+        (card.last_event || {}).status === "error").length;
+      summary.textContent = "Карточки в работе: " + total + " · с повесткой " + ready +
+        " · без повестки " + (total - ready) + (failed ? " · с ошибкой " + failed : "");
+    }
     if (!cards || !cards.length) {
       holder.innerHTML = '<li class="muted">Карточек пока нет — возьмите их из базы парсера ' +
         "кнопкой выше.</li>";
       return;
     }
-    holder.innerHTML = cards.map((card) => {
+    const query = (document.getElementById("cards-search")?.value || "").trim().toLowerCase();
+    const filtered = query
+      ? cards.filter((card) => (card.card_id || "").toLowerCase().includes(query) ||
+          (card.title || "").toLowerCase().includes(query))
+      : cards;
+    const shown = filtered.slice(0, 50);
+    const hiddenCount = filtered.length - shown.length;
+    holder.innerHTML = shown.map((card) => {
       const state = cardStatus(card);
       return '<li><span class="cid">' + esc(card.card_id) + "</span>" +
         "<span>" + esc(card.title || "без названия") + "</span>" +
@@ -640,7 +691,9 @@
           ? '<button class="btn-mini" data-repeat="' + esc(card.card_id) + '">повторить</button>'
           : "") +
         '<span class="' + state.cls + '">' + esc(state.text) + "</span></li>";
-    }).join("");
+    }).join("") + (hiddenCount > 0
+      ? '<li class="muted">…и ещё ' + hiddenCount + " карточек. Уточните поиск.</li>"
+      : "");
   }
 
   async function renderAgendasPage() {
@@ -773,7 +826,7 @@
       const response = await fetch("/api/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ count }),
+        body: JSON.stringify({ count, mode: "add" }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка импорта");
@@ -826,16 +879,22 @@
 
   aRun.addEventListener("click", async () => {
     aError.hidden = true;
+    agendaRunning = true;
     aRun.disabled = true;
     aStatus.textContent = "";
     startProgress("Повестки", aProgress);
     const aLogBox = document.getElementById("agenda-log");
     const stopAgendaLog = watchLog(aLogBox);
     try {
-      const response = await fetch("/api/agenda", { method: "POST" });
+      const response = await fetch("/api/agenda", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ only_missing: true }),
+      });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
-      aStatus.textContent = "Готово: повесток " + data.count;
+      aStatus.textContent = "Готово: собрано повесток " + data.count +
+        " (только по неразобранным карточкам)";
       stopProgress(aProgress);
       await renderAgendasPage();
       loadAgendas();
@@ -846,12 +905,14 @@
       aError.textContent = "Не получилось: " + error.message;
       aError.hidden = false;
     } finally {
-      aRun.disabled = false;
+      agendaRunning = false;
       stopAgendaLog();
       loadLog(document.getElementById("agenda-log"));
       loadSource();
     }
   });
+
+  iCount.addEventListener("input", updateHints);
 
   const vList = document.getElementById("verdict-list");
   const vRun = document.getElementById("verdict-run");
@@ -1014,6 +1075,17 @@
       vRun.disabled = false;
     }
   });
+
+  const cardsSearch = document.getElementById("cards-search");
+  if (cardsSearch) {
+    cardsSearch.addEventListener("input", () => {
+      // перерисовываем только список статусов, не трогая повестки на странице
+      fetch("/api/agendas")
+        .then((r) => r.json())
+        .then((data) => renderCardsStatus(data.cards))
+        .catch(() => {});
+    });
+  }
 
   renderAgendasPage();
   loadAgendas();
