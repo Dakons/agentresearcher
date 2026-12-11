@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 import requests
 
-from agent import llm, progress
+from agent import llm, logger, progress
 
 BASE = Path(__file__).resolve().parent.parent
 CARDS = BASE / "data" / "cards"
@@ -52,11 +52,12 @@ def list_cards() -> list[Path]:
 
 def generate_all() -> list[dict]:
     paths = list_cards()
+    run_id = logger.start_run()
     progress.start("Повестки", len(paths))
     progress.event(f"карточек в работе: {len(paths)}")
     with ThreadPoolExecutor(max_workers=4) as pool:
         try:
-            results = list(pool.map(_generate_one, paths))
+            results = list(pool.map(lambda path: _generate_one(path, run_id), paths))
         except Exception as exc:
             progress.finish(str(exc))
             raise
@@ -65,13 +66,20 @@ def generate_all() -> list[dict]:
     return results
 
 
-def _generate_one(path: Path) -> dict:
-    card = json.loads(path.read_text(encoding="utf-8-sig"))
-    listing_id = str(card.get("listing_id") or "?")
-    document, summary = generate_agenda(card, listing_id)
-    AGENDAS.mkdir(parents=True, exist_ok=True)
-    out = AGENDAS / f"{summary['listing_id']}.md"
-    out.write_text(document, encoding="utf-8")
+def _generate_one(path: Path, run_id: str = "") -> dict:
+    started = time.monotonic()
+    listing_id = path.stem
+    try:
+        card = json.loads(path.read_text(encoding="utf-8-sig"))
+        listing_id = str(card.get("listing_id") or path.stem)
+        document, summary = generate_agenda(card, listing_id)
+        AGENDAS.mkdir(parents=True, exist_ok=True)
+        out = AGENDAS / f"{summary['listing_id']}.md"
+        out.write_text(document, encoding="utf-8")
+    except Exception as exc:
+        logger.error_event(listing_id, exc, _ms(started), run_id=run_id)
+        raise
+    logger.card_event(listing_id, summary["решение"], _ms(started), "ok", run_id=run_id)
     progress.event(f"{listing_id}: повестка записана")
     return {**summary, "file": out.name}
 
@@ -705,6 +713,11 @@ def _strip_price(document: str) -> str:
 
 
 # ----------------------------------------------------------------------- utils
+def _ms(started: float) -> int:
+    """Длительность в миллисекундах для журнала событий."""
+    return int((time.monotonic() - started) * 1000)
+
+
 def _score(value) -> int:
     try:
         number = int(float(value))
