@@ -120,3 +120,20 @@
 {"ts": "2026-12-11T18:08:03+03:00", "event": "карточка", "run_id": "20261211T180739", "card_id": "4613634626", "verdict": "keep", "duration_ms": 23958, "status": "ok", "error_type": ""}
 {"ts": "2026-12-11T18:08:07+03:00", "event": "карточка", "run_id": "20261211T180739", "card_id": "4612912126", "verdict": "drop", "duration_ms": 27979, "status": "ok", "error_type": ""}
 {"ts": "2026-12-11T18:08:08+03:00", "event": "карточка", "run_id": "20261211T180739", "card_id": "1286722243", "verdict": "keep", "duration_ms": 28790, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:39:57+03:00", "event": "старт прогона", "run_id": "20261211T193957", "card_id": "", "verdict": "", "duration_ms": null, "status": "started", "error_type": ""}
+{"ts": "2026-12-11T19:40:24+03:00", "event": "карточка", "run_id": "20261211T193957", "card_id": "1286722243", "verdict": "drop", "duration_ms": 27282, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:40:25+03:00", "event": "карточка", "run_id": "20261211T193957", "card_id": "4613634626", "verdict": "drop", "duration_ms": 27544, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:40:26+03:00", "event": "карточка", "run_id": "20261211T193957", "card_id": "4612912126", "verdict": "keep", "duration_ms": 29117, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:44:05+03:00", "event": "старт прогона", "run_id": "20261211T194405", "card_id": "", "verdict": "", "duration_ms": null, "status": "started", "error_type": ""}
+{"ts": "2026-12-11T19:44:27+03:00", "event": "карточка", "run_id": "20261211T194405", "card_id": "1286722243", "verdict": "drop", "duration_ms": 21438, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:44:37+03:00", "event": "карточка", "run_id": "20261211T194405", "card_id": "4612912126", "verdict": "drop", "duration_ms": 31769, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:44:41+03:00", "event": "карточка", "run_id": "20261211T194405", "card_id": "4613634626", "verdict": "drop", "duration_ms": 35588, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:44:47+03:00", "event": "старт прогона", "run_id": "20261211T194447", "card_id": "", "verdict": "", "duration_ms": null, "status": "started", "error_type": ""}
+{"ts": "2026-12-11T19:45:14+03:00", "event": "карточка", "run_id": "20261211T194447", "card_id": "4307067406", "verdict": "drop", "duration_ms": 26330, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:45:14+03:00", "event": "карточка", "run_id": "20261211T194447", "card_id": "4328747481", "verdict": "drop", "duration_ms": 26472, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:45:17+03:00", "event": "старт прогона", "run_id": "20261211T194517", "card_id": "", "verdict": "", "duration_ms": null, "status": "started", "error_type": ""}
+{"ts": "2026-12-11T19:45:39+03:00", "event": "карточка", "run_id": "20261211T194517", "card_id": "1286722243", "verdict": "drop", "duration_ms": 22299, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:45:41+03:00", "event": "карточка", "run_id": "20261211T194517", "card_id": "4307067406", "verdict": "keep", "duration_ms": 24018, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:45:42+03:00", "event": "карточка", "run_id": "20261211T194517", "card_id": "4612912126", "verdict": "drop", "duration_ms": 25881, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:45:42+03:00", "event": "карточка", "run_id": "20261211T194517", "card_id": "4328747481", "verdict": "drop", "duration_ms": 25958, "status": "ok", "error_type": ""}
+{"ts": "2026-12-11T19:46:12+03:00", "event": "карточка", "run_id": "20261211T194517", "card_id": "4613634626", "verdict": "drop", "duration_ms": 33305, "status": "ok", "error_type": ""}
