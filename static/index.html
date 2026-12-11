@@ -263,8 +263,8 @@
   </div>
   <div id="import-row">
     <input id="import-count" class="input" type="number" min="1" max="50" step="1" value="5"
-           aria-label="Сколько карточек взять из базы парсера">
-    <button id="import-run" type="button" class="btn">Взять карточки из базы</button>
+           aria-label="Сколько карточек должно быть в работе">
+    <button id="import-run" type="button" class="btn">Довести число карточек до</button>
   </div>
   <p id="import-status" class="muted"></p>
   <p id="import-error" class="error" hidden></p>
@@ -691,12 +691,12 @@
     iStatus.textContent = "";
     const count = Number(iCount.value);
     if (!Number.isFinite(count) || count < 1) {
-      iError.textContent = "Сколько карточек взять — целое число от 1.";
+      iError.textContent = "Сколько карточек должно быть в работе — целое число от 1.";
       iError.hidden = false;
       return;
     }
     iRun.disabled = true;
-    iRun.textContent = "Беру карточки…";
+    iRun.textContent = "Довожу число карточек…";
     try {
       const response = await fetch("/api/import", {
         method: "POST",
@@ -705,15 +705,18 @@
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка импорта");
-      iStatus.textContent = "Взято карточек: " + data.added_count + " из " + data.requested +
-        ". В работе карточек: " + data.cards_total + ".";
+      iStatus.textContent = data.added_count
+        ? "Добавлено карточек: " + data.added_count + ". В работе карточек: " +
+          data.cards_total + " (просили " + data.requested + ")."
+        : "Доводить нечего: в работе уже " + data.cards_total + " карточек, просили " +
+          data.requested + ". Укажите число больше.";
       await renderAgendasPage();
     } catch (error) {
       iError.textContent = "Не получилось взять карточки: " + error.message;
       iError.hidden = false;
     } finally {
       iRun.disabled = false;
-      iRun.textContent = "Взять карточки из базы";
+      iRun.textContent = "Довести число карточек до";
       loadLog(document.getElementById("agenda-log"));
     }
   });

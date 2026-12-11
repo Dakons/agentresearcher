@@ -12,3 +12,4 @@ data/verdicts/*.md
 data/queries/*.json
 !data/queries/.gitkeep
 data/logs/
+data/metrics/status.json

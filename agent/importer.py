@@ -114,50 +114,65 @@ def _card(row: sqlite3.Row, query_ids: list[str]) -> dict:
     }
 
 
-def _card_id(path: Path) -> str:
-    """id карточки — listing_id из самого файла; имя файла лишь запасной вариант."""
+def _read_card(path: Path) -> tuple[str, str, str]:
+    """id, название и время наблюдения карточки из самого файла (имя файла — запасной вариант)."""
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        return path.stem
-    return str(data.get("listing_id") or path.stem)
+        return path.stem, "", ""
+    return (
+        str(data.get("listing_id") or path.stem),
+        str(data.get("title") or ""),
+        str(data.get("observed_at") or ""),
+    )
+
+
+def _card_id(path: Path) -> str:
+    return _read_card(path)[0]
 
 
 def import_cards(count: int) -> dict:
-    """Взять N карточек из базы парсера в data/cards. Уже импортированные не дублируются."""
+    """Довести число карточек в data/cards до N, добирая их из базы парсера.
+
+    Если карточек уже N или больше — ничего не берём. Уже лежащие карточки не дублируются.
+    """
     try:
         count = int(count)
     except (TypeError, ValueError):
-        raise ValueError("Сколько карточек взять — целое число от 1.") from None
+        raise ValueError("Сколько карточек должно быть в работе — целое число от 1.") from None
     if count < 1:
-        raise ValueError("Сколько карточек взять — целое число от 1.")
+        raise ValueError("Сколько карточек должно быть в работе — целое число от 1.")
     count = min(count, MAX_BATCH)
 
     CARDS.mkdir(parents=True, exist_ok=True)
     existing = {_card_id(path) for path in CARDS.glob("*.json")}
+    need = max(0, count - len(existing))
     added: list[str] = []
     skipped = 0
-    with closing(_connect()) as con:
-        for row in con.execute(SELECT):
-            if len(added) >= count:
-                break
-            listing_id = str(row["listing_id"])
-            if listing_id in existing:
-                skipped += 1
-                continue
-            card = _card(row, _query_ids(con, row["study_id"], listing_id))
-            if not str(card["title"] or "").strip() or not card["photos_json"]:
-                continue
-            path = CARDS / f"{listing_id}.json"
-            path.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            existing.add(listing_id)
-            added.append(listing_id)
+    if need:
+        with closing(_connect()) as con:
+            for row in con.execute(SELECT):
+                if len(added) >= need:
+                    break
+                listing_id = str(row["listing_id"])
+                if listing_id in existing:
+                    skipped += 1
+                    continue
+                card = _card(row, _query_ids(con, row["study_id"], listing_id))
+                if not str(card["title"] or "").strip() or not card["photos_json"]:
+                    continue
+                path = CARDS / f"{listing_id}.json"
+                path.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n",
+                                encoding="utf-8")
+                existing.add(listing_id)
+                added.append(listing_id)
 
     status = refresh_status()
     return {
         "requested": count,
         "added": added,
         "added_count": len(added),
+        "need": need,
         "skipped": skipped,
         "cards_total": len(existing),
         "cards": status["cards"],
@@ -168,19 +183,20 @@ def refresh_status() -> dict:
     """Пересчитывает data/metrics/status.json: по каждой карточке — есть повестка или нет."""
     cards = []
     for path in sorted(CARDS.glob("*.json")):
-        card_id = _card_id(path)
-        title = ""
-        try:
-            title = str(json.loads(path.read_text(encoding="utf-8-sig")).get("title") or "")
-        except (OSError, ValueError):
-            title = ""
+        card_id, title, observed_at = _read_card(path)
         cards.append({
             "card_id": card_id,
-            "imported": True,
+            # импортёр всегда называет файл listing_id, вручную положенные карточки — иначе
+            "imported": path.stem == card_id,
             "agenda_exists": any((AGENDAS / f"{name}.md").exists()
                                  for name in {card_id, path.stem}),
             "title": title,
+            "observed_at": observed_at,
         })
+    # сначала те, у которых повестки ещё нет, внутри — от свежих карточек к старым
+    cards.sort(key=lambda card: card["card_id"])
+    cards.sort(key=lambda card: card["observed_at"], reverse=True)
+    cards.sort(key=lambda card: card["agenda_exists"])
     payload = {
         "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "cards": cards,
