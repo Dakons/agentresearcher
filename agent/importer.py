@@ -137,51 +137,49 @@ def _card_id(path: Path) -> str:
     return _read_card(path)[0]
 
 
-def import_cards(count: int) -> dict:
-    """Довести число карточек в data/cards до N, добирая их из базы парсера.
+def import_cards(count: int, mode: str = "add") -> dict:
+    """Взять N новых карточек из базы парсера в data/cards (режим add).
 
-    Если карточек уже N или больше — ничего не берём. Уже лежащие карточки не дублируются.
+    Режим add добавляет N новых карточек поверх уже лежащих (не «доводит до N»).
+    Уже лежащие карточки повторно не берутся, поэтому дублей не появляется.
+    За одну просьбу берём не больше MAX_BATCH карточек.
     """
+    if str(mode or "").strip().lower() not in ("", "add"):
+        raise ValueError("Поддерживается только режим add: добавлять новые карточки.")
     try:
         count = int(count)
     except (TypeError, ValueError):
-        raise ValueError("Сколько карточек должно быть в работе — целое число от 1.") from None
+        raise ValueError("Сколько карточек взять — целое число от 1.") from None
     if count < 1:
-        raise ValueError("Сколько карточек должно быть в работе — целое число от 1.")
-    count = min(count, MAX_BATCH)
+        raise ValueError("Сколько карточек взять — целое число от 1.")
 
     CARDS.mkdir(parents=True, exist_ok=True)
     existing = {_card_id(path) for path in CARDS.glob("*.json")}
-    need = max(0, count - len(existing))
+    limit = min(count, MAX_BATCH)
     added: list[str] = []
-    skipped = 0
-    if need:
-        with closing(_connect()) as con:
-            for row in con.execute(SELECT):
-                if len(added) >= need:
-                    break
-                listing_id = str(row["listing_id"])
-                if listing_id in existing:
-                    skipped += 1
-                    continue
-                card = _card(row, _query_ids(con, row["study_id"], listing_id))
-                if not str(card["title"] or "").strip() or not card["photos_json"]:
-                    continue
-                path = CARDS / f"{listing_id}.json"
-                path.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n",
-                                encoding="utf-8")
-                existing.add(listing_id)
-                added.append(listing_id)
+    with closing(_connect()) as con:
+        for row in con.execute(SELECT):
+            if len(added) >= limit:
+                break
+            listing_id = str(row["listing_id"])
+            if listing_id in existing:
+                continue
+            card = _card(row, _query_ids(con, row["study_id"], listing_id))
+            if not str(card["title"] or "").strip() or not card["photos_json"]:
+                continue
+            path = CARDS / f"{listing_id}.json"
+            path.write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n",
+                            encoding="utf-8")
+            existing.add(listing_id)
+            added.append(listing_id)
 
-    status = refresh_status()
+    refresh_status()
+    source = source_status()
     return {
         "requested": count,
-        "added": added,
         "added_count": len(added),
-        "need": need,
-        "skipped": skipped,
+        "available_after": int(source["can_take"]) if source["can_take"] is not None else 0,
         "cards_total": len(existing),
-        "cards": status["cards"],
     }
 
 

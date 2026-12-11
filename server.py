@@ -25,6 +25,7 @@ class TopicRequest(BaseModel):
 
 class ImportRequest(BaseModel):
     count: int = 5
+    mode: str = "add"
 
 
 class VerdictRequest(BaseModel):
@@ -92,16 +93,16 @@ def api_source() -> dict:
 
 @app.post("/api/import")
 def api_import(request: ImportRequest) -> dict:
-    journal.write(f"HTTP: /api/import запрошено карточек: {request.count}")
+    journal.write(f"HTTP: /api/import запрошено карточек: {request.count} (mode={request.mode})")
     try:
-        result = importer.import_cards(request.count)
+        result = importer.import_cards(request.count, request.mode)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except importer.ImporterError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     journal.write(
-        f"HTTP: /api/import добавлено {result['added_count']} из {result['requested']}, "
-        f"карточек всего {result['cards_total']}"
+        f"HTTP: /api/import добавлено {result['added_count']} (просили {result['requested']}), "
+        f"карточек всего {result['cards_total']}, доступно ещё {result['available_after']}"
     )
     return result
 

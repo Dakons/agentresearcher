@@ -268,9 +268,10 @@
     <p>Загружено карточек: <strong id="agenda-cards">…</strong>.</p>
   </div>
   <div id="import-row">
-    <input id="import-count" class="input" type="number" min="1" max="50" step="1" value="5"
-           aria-label="Сколько карточек должно быть в работе">
-    <button id="import-run" type="button" class="btn">Довести число карточек до</button>
+    <button id="import-run" type="button" class="btn">Взять ещё</button>
+    <input id="import-count" class="input" type="number" min="1" max="50" step="1" value="10"
+           aria-label="Сколько новых карточек взять">
+    <span class="muted">карточек из базы парсера</span>
   </div>
   <p id="import-status" class="muted"></p>
   <p id="import-error" class="error" hidden></p>
@@ -562,6 +563,17 @@
       renderCard(agenda.card) + badge + blocks + "</article>";
   }
 
+  // Подпись под кнопкой «Взять ещё»: что добавилось и сколько осталось в базе.
+  function importMessage(data, requested) {
+    if (!data.added_count) {
+      return "новых карточек не добавилось: подходящих в базе больше нет (в работе " +
+        data.cards_total + ", доступно ещё " + data.available_after + ").";
+    }
+    return "добавлено " + data.added_count + ", доступно ещё " + data.available_after +
+      " (в работе " + data.cards_total + ")" +
+      (requested > 50 ? ". За раз берём не больше 50 — нажмите «Взять ещё» ещё раз." : "");
+  }
+
   async function loadSource() {
     const dbLine = document.getElementById("source-db");
     const cardsLine = document.getElementById("source-cards");
@@ -723,12 +735,12 @@
     iStatus.textContent = "";
     const count = Number(iCount.value);
     if (!Number.isFinite(count) || count < 1) {
-      iError.textContent = "Сколько карточек должно быть в работе — целое число от 1.";
+      iError.textContent = "Сколько карточек взять — целое число от 1.";
       iError.hidden = false;
       return;
     }
     iRun.disabled = true;
-    iRun.textContent = "Довожу число карточек…";
+    iRun.textContent = "Беру карточки…";
     try {
       const response = await fetch("/api/import", {
         method: "POST",
@@ -737,11 +749,7 @@
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка импорта");
-      iStatus.textContent = data.added_count
-        ? "Добавлено карточек: " + data.added_count + ". В работе карточек: " +
-          data.cards_total + " (просили " + data.requested + ")."
-        : "Доводить нечего: в работе уже " + data.cards_total + " карточек, просили " +
-          data.requested + ". Укажите число больше.";
+      iStatus.textContent = importMessage(data, count);
       await renderAgendasPage();
       loadSource();
     } catch (error) {
@@ -749,7 +757,7 @@
       iError.hidden = false;
     } finally {
       iRun.disabled = false;
-      iRun.textContent = "Довести число карточек до";
+      iRun.textContent = "Взять ещё";
       loadLog(document.getElementById("agenda-log"));
     }
   });
