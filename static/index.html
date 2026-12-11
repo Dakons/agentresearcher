@@ -616,6 +616,11 @@
       return "новых карточек не добавилось: подходящих в базе больше нет (в работе " +
         data.cards_total + ", доступно ещё " + data.available_after + ").";
     }
+    if (data.added_count < requested && !data.available_after) {
+      const available = data.added_count + data.available_after;
+      return "взято " + data.added_count + " из " + available + " доступных, больше нет" +
+        " (в работе " + data.cards_total + ").";
+    }
     return "добавлено " + data.added_count + ", доступно ещё " + data.available_after +
       " (в работе " + data.cards_total + ")" +
       (requested > 50 ? ". За раз берём не больше 50 — нажмите «Взять ещё» ещё раз." : "");
