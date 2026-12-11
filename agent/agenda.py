@@ -65,32 +65,73 @@ def cards_without_agenda() -> list[Path]:
     return missing
 
 
-def generate_all(only_missing: bool = False) -> list[dict]:
+def _run_paths(paths: list[Path]) -> list[dict]:
+    """Один прогон по списку карточек: старт прогона, параллельная обработка, сводка метрик."""
+    run_id = logger.start_run()
+    progress.start("Повестки", len(paths))
+    progress.event(f"карточек в работе: {len(paths)}")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        try:
+            results = list(pool.map(lambda path: _generate_one(path, run_id), paths))
+        except Exception as exc:
+            progress.finish(str(exc))
+            raise
+    progress.event(f"готово повесток: {len(results)}")
+    progress.finish()
+    return results
+
+
+def _with_summary(action) -> list[dict]:
     try:
-        paths = cards_without_agenda() if only_missing else list_cards()
-        if not paths:
-            raise ValueError(
-                "Неразобранных карточек нет: по всем карточкам в работе повестка уже есть."
-                if only_missing else "В data/cards нет карточек: положите их и повторите."
-            )
-        run_id = logger.start_run()
-        progress.start("Повестки", len(paths))
-        progress.event(f"карточек в работе: {len(paths)}")
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            try:
-                results = list(pool.map(lambda path: _generate_one(path, run_id), paths))
-            except Exception as exc:
-                progress.finish(str(exc))
-                raise
-        progress.event(f"готово повесток: {len(results)}")
-        progress.finish()
-        return results
+        return action()
     finally:
         # метрики пересчитываем и при успехе, и при сбое: ошибки тоже попадают в сводку
         try:
             metrics.build_summary()
         except Exception:
             pass
+
+
+def generate_all(only_pending: bool = False) -> list[dict]:
+    """Прогон по всем карточкам или только по тем, у которых повестки ещё нет."""
+    def action() -> list[dict]:
+        paths = cards_without_agenda() if only_pending else list_cards()
+        if not paths:
+            raise ValueError(
+                "Неразобранных карточек нет: по всем карточкам в работе повестка уже есть."
+                if only_pending else "В data/cards нет карточек: положите их и повторите."
+            )
+        return _run_paths(paths)
+
+    return _with_summary(action)
+
+
+def generate_selected(ids: list[str] | None = None) -> list[dict]:
+    """Перегенерировать повестки: только выбранные карточки или все, у кого повестка есть."""
+    def action() -> list[dict]:
+        wanted = {str(card_id) for card_id in (ids or []) if str(card_id).strip()}
+        paths = []
+        for path in list_cards():
+            card_id = path.stem
+            try:
+                card_id = str(json.loads(path.read_text(encoding="utf-8-sig")).get("listing_id")
+                              or path.stem)
+            except (OSError, ValueError):
+                pass
+            if wanted:
+                if card_id in wanted or path.stem in wanted:
+                    paths.append(path)
+            elif (AGENDAS / f"{card_id}.md").exists() or (AGENDAS / f"{path.stem}.md").exists():
+                paths.append(path)
+        if not paths:
+            raise ValueError(
+                "Перегенерировать нечего: выберите карточки галочками — или соберите повестки, "
+                "если их ещё нет." if wanted else
+                "Повесток ещё нет: сначала соберите их по неразобранным карточкам."
+            )
+        return _run_paths(paths)
+
+    return _with_summary(action)
 
 
 def _generate_one(path: Path, run_id: str = "") -> dict:

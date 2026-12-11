@@ -58,3 +58,9 @@ def snapshot() -> dict:
             "finished": _state["finished"],
             "error": _state["error"],
         }
+
+
+def is_running() -> bool:
+    """Идёт ли прямо сейчас долгая операция (прогон повесток, повтор карточки)."""
+    with _lock:
+        return bool(_state["started"]) and not _state["finished"]

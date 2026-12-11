@@ -14,6 +14,7 @@ from agent import llm
 from agent import metrics
 from agent import progress
 from agent import queries as queries_feature
+from agent import reset as reset_feature
 from agent import verdict as verdict_feature
 
 BASE = Path(__file__).resolve().parent
@@ -38,7 +39,19 @@ class CardRequest(BaseModel):
 
 
 class AgendaRequest(BaseModel):
-    only_missing: bool = False
+    only_pending: bool = False
+
+
+class RegenRequest(BaseModel):
+    ids: list[str] = []
+
+
+class ResetRequest(BaseModel):
+    cards: bool = True
+    agendas: bool = True
+    verdicts: bool = True
+    include_demo: bool = False
+    metrics: bool = False
 
 
 @app.get("/")
@@ -67,9 +80,9 @@ def api_queries(request: TopicRequest) -> dict:
 
 @app.post("/api/agenda")
 def api_agenda(request: AgendaRequest | None = None) -> dict:
-    only_missing = bool(request.only_missing) if request else False
+    only_pending = bool(request.only_pending) if request else False
     try:
-        results = agenda_feature.generate_all(only_missing=only_missing)
+        results = agenda_feature.generate_all(only_pending=only_pending)
     except llm.LLMError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except ValueError as exc:
@@ -80,6 +93,48 @@ def api_agenda(request: AgendaRequest | None = None) -> dict:
             detail="В data/cards нет карточек: положите JSON-карточки и повторите.",
         )
     return {"count": len(results), "agendas": results}
+
+
+@app.post("/api/agenda/regen")
+def api_agenda_regen(request: RegenRequest) -> dict:
+    """Перегенерировать повестки: выбранные карточки или все, у кого повестка уже есть."""
+    journal.write(f"HTTP: /api/agenda/regen выбрано {len(request.ids)}")
+    try:
+        results = agenda_feature.generate_selected(request.ids)
+    except llm.LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    journal.write(f"HTTP: /api/agenda/regen готово: повесток {len(results)}")
+    return {"count": len(results), "agendas": results}
+
+
+@app.post("/api/cards/reset")
+def api_cards_reset(request: ResetRequest) -> dict:
+    """Обнулить выборку: удалить карточки/повестки/вердикт, демо и метрики — по флагам."""
+    if progress.is_running():
+        raise HTTPException(
+            status_code=409,
+            detail="Идёт прогон: дождитесь завершения и повторите обнуление.",
+        )
+    journal.write(
+        f"HTTP: /api/cards/reset cards={request.cards} agendas={request.agendas} "
+        f"verdicts={request.verdicts} include_demo={request.include_demo} metrics={request.metrics}"
+    )
+    result = reset_feature.reset(
+        cards=request.cards,
+        agendas=request.agendas,
+        verdicts=request.verdicts,
+        include_demo=request.include_demo,
+        metrics=request.metrics,
+    )
+    importer.refresh_status()
+    result["source"] = importer.source_status()
+    journal.write(
+        f"HTTP: /api/cards/reset удалено карточек {result['removed_cards']}, "
+        f"повесток {result['removed_agendas']}, в работе {result['cards_total']}"
+    )
+    return result
 
 
 @app.get("/api/agendas")

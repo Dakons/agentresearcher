@@ -119,6 +119,16 @@
               border: 1px solid #c9ced6; background: #fff; cursor: pointer; }
   .btn-mini:hover { background: #f2f4f7; }
   .btn-mini:disabled { opacity: .55; cursor: default; }
+  .pick-stub { display: inline-block; width: 13px; }
+  .modal { position: fixed; inset: 0; background: rgba(18, 22, 30, .45);
+           display: flex; align-items: center; justify-content: center; z-index: 50; }
+  .modal[hidden] { display: none; }
+  .modal-card { background: #fff; border-radius: 12px; padding: 20px 24px; max-width: 560px;
+                box-shadow: 0 18px 50px rgba(18, 22, 30, .28); }
+  .modal-card h3 { margin-top: 0; }
+  .modal-list { margin: 4px 0 12px 18px; }
+  .modal-check { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px; }
+  .modal-actions { display: flex; gap: 10px; margin-top: 14px; }
   #agenda-run { margin-bottom: var(--space-4); }
   #verdict-refresh { margin-bottom: var(--space-3); }
   #verdict-run { margin-top: var(--space-3); }
@@ -290,6 +300,33 @@
   </details>
   <button id="agenda-run" type="button" class="btn btn-primary">Собрать повестки по неразобранным</button>
   <p id="agenda-hint" class="muted hint"></p>
+  <button id="agenda-regen" type="button" class="btn">Перегенерировать повестки</button>
+  <p id="regen-hint" class="muted hint"></p>
+  <button id="cards-reset" type="button" class="btn">Обнулить выборку</button>
+  <p id="reset-hint" class="muted hint"></p>
+  <div id="reset-dialog" class="modal" hidden>
+    <div class="modal-card">
+      <h3>Обнулить выборку?</h3>
+      <p><strong>Удалится:</strong></p>
+      <ul class="modal-list">
+        <li>карточки в работе из <code>data/cards/</code> — кроме демо <code>demo_*.json</code>;</li>
+        <li>повестки из <code>data/agendas/</code>;</li>
+        <li>итоговый отчёт <code>data/verdicts/report.md</code>.</li>
+      </ul>
+      <p><strong>Останется:</strong> база парсера (только чтение), демо-карточки, журнал метрик
+        <code>data/metrics/log.jsonl</code> и сводка <code>summary.json</code>.</p>
+      <label class="modal-check"><input id="reset-metrics" type="checkbox">
+        также удалить журнал метрик (лог + сводку)</label>
+      <p id="reset-metrics-warning" class="error" hidden>удалит всю историю метрик (лог + сводку),
+        вернуть нельзя</p>
+      <div class="modal-actions">
+        <button id="reset-cancel" type="button" class="btn">Отменить</button>
+        <button id="reset-confirm" type="button" class="btn btn-primary">Удалить и начать заново</button>
+      </div>
+      <p id="reset-status" class="muted"></p>
+      <p id="reset-error" class="error" hidden></p>
+    </div>
+  </div>
   <p id="agenda-status" class="muted"></p>
   <p id="agenda-error" class="error" hidden></p>
   <div id="agenda-progress" class="progress" hidden></div>
@@ -585,7 +622,9 @@
   }
 
   let lastSource = null;
-  let agendaRunning = false;
+  let lastCards = [];
+  let busy = false;
+  const picked = new Set();
 
   async function loadSource() {
     const dbLine = document.getElementById("source-db");
@@ -633,11 +672,46 @@
       }
     }
     if (agendaHint) {
-      agendaHint.textContent = data.pending
-        ? "Обработает только карточки без повестки (сейчас " + data.pending + ")."
-        : "Неразобранных карточек нет — по всем карточкам в работе повестка уже есть.";
-      if (!agendaRunning) aRun.disabled = !data.pending;
+      if (!data.cards_total) {
+        agendaHint.textContent =
+          "Карточек в работе нет — возьмите их из базы парсера кнопкой выше.";
+      } else if (data.pending) {
+        agendaHint.textContent = "Обработает только карточки без повестки (сейчас " +
+          data.pending + ").";
+      } else {
+        agendaHint.textContent =
+          "Неразобранных карточек нет — по всем карточкам в работе повестка уже есть.";
+      }
+      if (!busy) aRun.disabled = !data.pending;
     }
+    updateRegenHint();
+    updateResetGuard();
+  }
+
+  function updateRegenHint() {
+    const regen = document.getElementById("agenda-regen");
+    const hint = document.getElementById("regen-hint");
+    if (!regen || !hint) return;
+    const ready = (lastCards || []).filter((card) => card.agenda_exists).length;
+    const chosen = picked.size;
+    hint.textContent = chosen
+      ? "Перезапишет повестки выбранных карточек (" + chosen + ")."
+      : "Ничего не выбрано — перезапишет повестки всех карточек, у которых они уже есть (" +
+        ready + ").";
+    regen.disabled = busy || (chosen === 0 && ready === 0);
+    if (chosen === 0 && ready === 0) {
+      hint.textContent = "Повесток ещё нет — перезаписывать нечего. Сначала соберите их.";
+    }
+  }
+
+  function updateResetGuard() {
+    const reset = document.getElementById("cards-reset");
+    const hint = document.getElementById("reset-hint");
+    if (!reset || !hint) return;
+    reset.disabled = busy;
+    hint.textContent = busy
+      ? "Идёт прогон: дождитесь завершения, потом обнуляйте выборку."
+      : "Удалит карточки в работе и повестки; демо-карточки и журнал метрик останутся.";
   }
 
   const ERROR_LABELS = {
@@ -662,6 +736,7 @@
   function renderCardsStatus(cards) {
     const holder = document.getElementById("cards-status");
     if (!holder) return;
+    lastCards = cards || [];
     const summary = document.getElementById("cards-summary");
     if (summary) {
       const total = (cards || []).length;
@@ -685,7 +760,11 @@
     const hiddenCount = filtered.length - shown.length;
     holder.innerHTML = shown.map((card) => {
       const state = cardStatus(card);
-      return '<li><span class="cid">' + esc(card.card_id) + "</span>" +
+      const checkbox = card.agenda_exists
+        ? '<input type="checkbox" data-pick="' + esc(card.card_id) + '"' +
+          (picked.has(String(card.card_id)) ? " checked" : "") + ">"
+        : '<span class="pick-stub"></span>';
+      return "<li>" + checkbox + '<span class="cid">' + esc(card.card_id) + "</span>" +
         "<span>" + esc(card.title || "без названия") + "</span>" +
         (state.failed
           ? '<button class="btn-mini" data-repeat="' + esc(card.card_id) + '">повторить</button>'
@@ -694,6 +773,7 @@
     }).join("") + (hiddenCount > 0
       ? '<li class="muted">…и ещё ' + hiddenCount + " карточек. Уточните поиск.</li>"
       : "");
+    updateRegenHint();
   }
 
   async function renderAgendasPage() {
@@ -852,6 +932,7 @@
       const cardId = button.dataset.repeat;
       button.disabled = true;
       button.textContent = "повторяю…";
+      busy = true;
       iError.hidden = true;
       iStatus.textContent = "";
       try {
@@ -873,13 +954,28 @@
         iError.hidden = false;
         button.disabled = false;
         button.textContent = "повторить";
+      } finally {
+        busy = false;
+        updateRegenHint();
+        updateResetGuard();
       }
+    });
+  }
+
+  // Галочки выбора для «Перегенерировать повестки» (не сбрасываются поиском).
+  if (cardsHolder) {
+    cardsHolder.addEventListener("change", (event) => {
+      const box = event.target.closest("[data-pick]");
+      if (!box) return;
+      if (box.checked) picked.add(String(box.dataset.pick));
+      else picked.delete(String(box.dataset.pick));
+      updateRegenHint();
     });
   }
 
   aRun.addEventListener("click", async () => {
     aError.hidden = true;
-    agendaRunning = true;
+    busy = true;
     aRun.disabled = true;
     aStatus.textContent = "";
     startProgress("Повестки", aProgress);
@@ -889,7 +985,7 @@
       const response = await fetch("/api/agenda", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ only_missing: true }),
+        body: JSON.stringify({ only_pending: true }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
@@ -905,7 +1001,7 @@
       aError.textContent = "Не получилось: " + error.message;
       aError.hidden = false;
     } finally {
-      agendaRunning = false;
+      busy = false;
       stopAgendaLog();
       loadLog(document.getElementById("agenda-log"));
       loadSource();
@@ -913,6 +1009,101 @@
   });
 
   iCount.addEventListener("input", updateHints);
+
+  const rRun = document.getElementById("agenda-regen");
+  const rHint = document.getElementById("regen-hint");
+  if (rRun) {
+    rRun.addEventListener("click", async () => {
+      aError.hidden = true;
+      aStatus.textContent = "";
+      busy = true;
+      rRun.disabled = true;
+      rHint.textContent = "Перегенерирую повестки…";
+      startProgress("Повестки", aProgress);
+      const stopAgendaLog = watchLog(document.getElementById("agenda-log"));
+      try {
+        const response = await fetch("/api/agenda/regen", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [...picked] }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+        aStatus.textContent = "Перегенерировано повесток: " + data.count;
+        picked.clear();
+        stopProgress(aProgress);
+        await renderAgendasPage();
+        loadAgendas();
+        loadSource();
+      } catch (error) {
+        stopProgress(aProgress);
+        aError.textContent = "Не получилось перегенерировать: " + error.message;
+        aError.hidden = false;
+      } finally {
+        busy = false;
+        stopAgendaLog();
+        loadLog(document.getElementById("agenda-log"));
+        loadSource();
+      }
+    });
+  }
+
+  // «Обнулить выборку»: сначала подтверждение с явным перечислением, что удалится.
+  const dlg = document.getElementById("reset-dialog");
+  const resetButton = document.getElementById("cards-reset");
+  const resetMetricsBox = document.getElementById("reset-metrics");
+  const resetWarning = document.getElementById("reset-metrics-warning");
+  const resetStatus = document.getElementById("reset-status");
+  const resetError = document.getElementById("reset-error");
+
+  if (resetButton && dlg) {
+    resetButton.addEventListener("click", () => {
+      resetStatus.textContent = "";
+      resetError.hidden = true;
+      dlg.hidden = false;
+    });
+    document.getElementById("reset-cancel").addEventListener("click", () => {
+      dlg.hidden = true;
+    });
+    resetMetricsBox.addEventListener("change", () => {
+      resetWarning.hidden = !resetMetricsBox.checked;
+    });
+    document.getElementById("reset-confirm").addEventListener("click", async () => {
+      resetError.hidden = true;
+      resetStatus.textContent = "Обнуляю…";
+      busy = true;
+      try {
+        const response = await fetch("/api/cards/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            cards: true, agendas: true, verdicts: true, include_demo: false,
+            metrics: resetMetricsBox.checked,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Ошибка обнуления");
+        picked.clear();
+        resetStatus.textContent = "готово: удалено карточек " + data.removed_cards +
+          ", повесток " + data.removed_agendas + ", в работе осталось " + data.cards_total +
+          (data.metrics_deleted.length ? ", метрики удалены: " + data.metrics_deleted.join(", ") : "");
+        await renderAgendasPage();
+        loadAgendas();
+        loadSource();
+        loadLog(document.getElementById("agenda-log"));
+        setTimeout(() => { dlg.hidden = true; resetMetricsBox.checked = false;
+                           resetWarning.hidden = true; }, 2500);
+      } catch (error) {
+        resetStatus.textContent = "";
+        resetError.textContent = "Не получилось обнулить: " + error.message;
+        resetError.hidden = false;
+      } finally {
+        busy = false;
+        updateResetGuard();
+        updateRegenHint();
+      }
+    });
+  }
 
   const vList = document.getElementById("verdict-list");
   const vRun = document.getElementById("verdict-run");
