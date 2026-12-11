@@ -197,10 +197,14 @@ def refresh_status() -> dict:
     cards = []
     for path in sorted(CARDS.glob("*.json")):
         card_id, title, observed_at, photo = _read_card(path)
+        imported = path.stem == card_id
         cards.append({
             "card_id": card_id,
             # импортёр всегда называет файл listing_id, вручную положенные карточки — иначе
-            "imported": path.stem == card_id,
+            "imported": imported,
+            # random_* и карточки, положенные вручную, помечаем в интерфейсе отдельно
+            "manual": path.name.startswith("random_") or (not imported
+                                                          and not path.name.startswith("demo_")),
             "agenda_exists": any((AGENDAS / f"{name}.md").exists()
                                  for name in {card_id, path.stem}),
             "title": title,

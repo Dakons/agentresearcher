@@ -123,6 +123,8 @@
   .cards-status .thumb { width: 36px; height: 36px; border-radius: 6px; object-fit: cover;
                          background: #eef1f5; flex: 0 0 auto; }
   .cards-status .thumb-empty { display: inline-block; }
+  .badge-manual { font-size: 11px; color: #5a6474; background: #eef1f5; border-radius: 999px;
+                  padding: 1px 8px; }
   .modal { position: fixed; inset: 0; background: rgba(18, 22, 30, .45);
            display: flex; align-items: center; justify-content: center; z-index: 50; }
   .modal[hidden] { display: none; }
@@ -657,12 +659,6 @@
       if (data.error) errorLine.textContent = data.error;
       lastSource = data;
       updateHints();
-      // Без базы парсера брать карточки неоткуда: кнопка и поле неактивны.
-      const connected = Boolean(data.connected);
-      const importRun = document.getElementById("import-run");
-      const importCount = document.getElementById("import-count");
-      if (importRun) importRun.disabled = !connected;
-      if (importCount) importCount.disabled = !connected;
     } catch (error) {
       errorLine.hidden = false;
       errorLine.textContent = "Счётчики базы недоступны: " + error.message;
@@ -674,9 +670,17 @@
     const data = lastSource || {};
     const importHint = document.getElementById("import-hint");
     const agendaHint = document.getElementById("agenda-hint");
+    const importRun = document.getElementById("import-run");
+    const importCount = document.getElementById("import-count");
     if (importHint) {
-      if (data.can_take === null || data.can_take === undefined) {
+      const takeable = data.connected && data.can_take > 0;
+      if (!data.connected) {
         importHint.textContent = "База парсера недоступна — взять новые карточки не получится.";
+      } else if (!data.products_matching) {
+        importHint.textContent =
+          "В базе нет подходящих карточек (фильтр: фото + не irrelevant) — взять нечего.";
+      } else if (!data.can_take) {
+        importHint.textContent = "Все подходящие карточки из базы уже в работе — брать нечего.";
       } else {
         const asked = Math.max(1, Number(iCount.value) || 10);
         const take = Math.min(asked, 50, data.can_take);
@@ -685,6 +689,8 @@
           Math.max(0, data.can_take - take) + "." +
           (asked > 50 ? " За раз берём не больше 50 — повторите ещё раз." : "");
       }
+      if (importRun) importRun.disabled = !takeable;
+      if (importCount) importCount.disabled = !takeable;
     }
     if (agendaHint) {
       if (!data.cards_total) {
@@ -804,6 +810,7 @@
         : '<span class="pick-stub"></span>';
       return "<li>" + checkbox + photo + '<span class="cid">' + esc(card.card_id) + "</span>" +
         "<span>" + esc(card.title || "без названия") + "</span>" +
+        (card.manual ? '<span class="badge-manual">вручную добавленная</span>' : "") +
         (state.failed
           ? '<button class="btn-mini" data-repeat="' + esc(card.card_id) + '">повторить</button>'
           : "") +
@@ -955,9 +962,9 @@
       iError.textContent = "Не получилось взять карточки: " + error.message;
       iError.hidden = false;
     } finally {
-      iRun.disabled = !(lastSource && lastSource.connected);
       iRun.textContent = "Взять ещё";
       loadLog(document.getElementById("agenda-log"));
+      updateHints();
     }
   });
 
