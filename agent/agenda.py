@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 import requests
 
-from agent import llm, logger, progress
+from agent import llm, logger, metrics, progress
 
 BASE = Path(__file__).resolve().parent.parent
 CARDS = BASE / "data" / "cards"
@@ -51,19 +51,26 @@ def list_cards() -> list[Path]:
 
 
 def generate_all() -> list[dict]:
-    paths = list_cards()
-    run_id = logger.start_run()
-    progress.start("Повестки", len(paths))
-    progress.event(f"карточек в работе: {len(paths)}")
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    try:
+        paths = list_cards()
+        run_id = logger.start_run()
+        progress.start("Повестки", len(paths))
+        progress.event(f"карточек в работе: {len(paths)}")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            try:
+                results = list(pool.map(lambda path: _generate_one(path, run_id), paths))
+            except Exception as exc:
+                progress.finish(str(exc))
+                raise
+        progress.event(f"готово повесток: {len(results)}")
+        progress.finish()
+        return results
+    finally:
+        # метрики пересчитываем и при успехе, и при сбое: ошибки тоже попадают в сводку
         try:
-            results = list(pool.map(lambda path: _generate_one(path, run_id), paths))
-        except Exception as exc:
-            progress.finish(str(exc))
-            raise
-    progress.event(f"готово повесток: {len(results)}")
-    progress.finish()
-    return results
+            metrics.build_summary()
+        except Exception:
+            pass
 
 
 def _generate_one(path: Path, run_id: str = "") -> dict:
