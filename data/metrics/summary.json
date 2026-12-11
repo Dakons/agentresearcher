@@ -1,0 +1,204 @@
+{
+  "generated_at": "2026-12-12T02:26:08+03:00",
+  "source": "C:\\Workspaces\\Agent HW\\ДЗ2\\h2-agent\\data\\metrics\\log.jsonl",
+  "log_rows": 173,
+  "runs_total": 18,
+  "cards_total": 151,
+  "success_rate_pct": 88.9,
+  "successful_runs": 16,
+  "cards_ok_pct": 94.0,
+  "errors_by_type": {
+    "llm": 8,
+    "parser": 1,
+    "timeout": 0,
+    "empty_response": 0
+  },
+  "errors_total": 9,
+  "avg_card_duration_ms": 27764.3,
+  "cards_per_run_avg": 8.4,
+  "cards_per_run": [
+    {
+      "run_id": "20261211T145704",
+      "started": "2026-12-11T14:57:04+03:00",
+      "cards": 8,
+      "ok": 8,
+      "errors": 0,
+      "keep": 0,
+      "drop": 8,
+      "avg_duration_ms": 25322.9
+    },
+    {
+      "run_id": "20261211T145814",
+      "started": "2026-12-11T14:58:14+03:00",
+      "cards": 8,
+      "ok": 8,
+      "errors": 0,
+      "keep": 2,
+      "drop": 6,
+      "avg_duration_ms": 24692.1
+    },
+    {
+      "run_id": "20261211T145912",
+      "started": "2026-12-11T14:59:12+03:00",
+      "cards": 9,
+      "ok": 8,
+      "errors": 1,
+      "keep": 2,
+      "drop": 6,
+      "avg_duration_ms": 25001.4
+    },
+    {
+      "run_id": "20261211T150045",
+      "started": "2026-12-11T15:00:45+03:00",
+      "cards": 8,
+      "ok": 0,
+      "errors": 8,
+      "keep": 0,
+      "drop": 0,
+      "avg_duration_ms": null
+    },
+    {
+      "run_id": "20261211T152111",
+      "started": "2026-12-11T15:21:11+03:00",
+      "cards": 13,
+      "ok": 13,
+      "errors": 0,
+      "keep": 1,
+      "drop": 12,
+      "avg_duration_ms": 34922.5
+    },
+    {
+      "run_id": "20261211T155713",
+      "started": "2026-12-11T15:57:13+03:00",
+      "cards": 20,
+      "ok": 20,
+      "errors": 0,
+      "keep": 2,
+      "drop": 18,
+      "avg_duration_ms": 24628.1
+    },
+    {
+      "run_id": "20261211T155922",
+      "started": "2026-12-11T15:59:22+03:00",
+      "cards": 20,
+      "ok": 20,
+      "errors": 0,
+      "keep": 3,
+      "drop": 17,
+      "avg_duration_ms": 33681.8
+    },
+    {
+      "run_id": "20261211T173936",
+      "started": "2026-12-11T17:39:36+03:00",
+      "cards": 8,
+      "ok": 8,
+      "errors": 0,
+      "keep": 1,
+      "drop": 7,
+      "avg_duration_ms": 27671.4
+    },
+    {
+      "run_id": "20261211T180416",
+      "started": "2026-12-11T18:04:16+03:00",
+      "cards": 3,
+      "ok": 3,
+      "errors": 0,
+      "keep": 0,
+      "drop": 3,
+      "avg_duration_ms": 30236.0
+    },
+    {
+      "run_id": "20261211T180502",
+      "started": "2026-12-11T18:05:02+03:00",
+      "cards": 1,
+      "ok": 1,
+      "errors": 0,
+      "keep": 0,
+      "drop": 1,
+      "avg_duration_ms": 33203.0
+    },
+    {
+      "run_id": "20261211T180619",
+      "started": "2026-12-11T18:06:19+03:00",
+      "cards": 1,
+      "ok": 1,
+      "errors": 0,
+      "keep": 1,
+      "drop": 0,
+      "avg_duration_ms": 23146.0
+    },
+    {
+      "run_id": "20261211T180654",
+      "started": "2026-12-11T18:06:54+03:00",
+      "cards": 3,
+      "ok": 3,
+      "errors": 0,
+      "keep": 0,
+      "drop": 3,
+      "avg_duration_ms": 26686.0
+    },
+    {
+      "run_id": "20261211T180739",
+      "started": "2026-12-11T18:07:39+03:00",
+      "cards": 3,
+      "ok": 3,
+      "errors": 0,
+      "keep": 2,
+      "drop": 1,
+      "avg_duration_ms": 26909.0
+    },
+    {
+      "run_id": "20261211T193957",
+      "started": "2026-12-11T19:39:57+03:00",
+      "cards": 3,
+      "ok": 3,
+      "errors": 0,
+      "keep": 1,
+      "drop": 2,
+      "avg_duration_ms": 27981.0
+    },
+    {
+      "run_id": "20261211T194405",
+      "started": "2026-12-11T19:44:05+03:00",
+      "cards": 3,
+      "ok": 3,
+      "errors": 0,
+      "keep": 0,
+      "drop": 3,
+      "avg_duration_ms": 29598.3
+    },
+    {
+      "run_id": "20261211T194447",
+      "started": "2026-12-11T19:44:47+03:00",
+      "cards": 2,
+      "ok": 2,
+      "errors": 0,
+      "keep": 0,
+      "drop": 2,
+      "avg_duration_ms": 26401.0
+    },
+    {
+      "run_id": "20261211T194517",
+      "started": "2026-12-11T19:45:17+03:00",
+      "cards": 5,
+      "ok": 5,
+      "errors": 0,
+      "keep": 1,
+      "drop": 4,
+      "avg_duration_ms": 26292.2
+    },
+    {
+      "run_id": "20261211T212937",
+      "started": "2026-12-11T21:29:37+03:00",
+      "cards": 33,
+      "ok": 33,
+      "errors": 0,
+      "keep": 12,
+      "drop": 21,
+      "avg_duration_ms": 25333.3
+    }
+  ],
+  "keep_share_pct": 19.7,
+  "keep_total": 28,
+  "drop_total": 114
+}
