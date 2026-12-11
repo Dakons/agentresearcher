@@ -255,6 +255,12 @@
 
 <section id="agenda" class="tab">
   <h2>Повестка</h2>
+  <div id="source-block" class="note">
+    <p id="source-db">База парсера: <strong>…</strong></p>
+    <p id="source-cards">В работе: <strong>…</strong></p>
+    <p id="source-rest">Можно взять ещё: <strong>…</strong></p>
+    <p id="source-error" class="error" hidden></p>
+  </div>
   <div class="note">
     <p>Карточки товаров кладутся JSON-файлами (по одной карточке на файл) в папку
       <code id="agenda-path">data/cards</code> в папке проекта на этом компьютере.
@@ -556,6 +562,32 @@
       renderCard(agenda.card) + badge + blocks + "</article>";
   }
 
+  async function loadSource() {
+    const dbLine = document.getElementById("source-db");
+    const cardsLine = document.getElementById("source-cards");
+    const restLine = document.getElementById("source-rest");
+    const errorLine = document.getElementById("source-error");
+    if (!dbLine) return;
+    try {
+      const response = await fetch("/api/source");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
+      dbLine.textContent = data.connected
+        ? "База парсера: подключена · " + data.products_total + " товаров · под фильтр " +
+          data.products_matching
+        : "База парсера: не найдена · " + (data.db_path || "");
+      cardsLine.textContent = "В работе: " + data.cards_total + " · разобрано " +
+        data.agendas_total + " · без повестки " + data.pending;
+      restLine.textContent = "Можно взять ещё: " +
+        (data.can_take === null || data.can_take === undefined ? "—" : data.can_take);
+      errorLine.hidden = !data.error;
+      if (data.error) errorLine.textContent = data.error;
+    } catch (error) {
+      errorLine.hidden = false;
+      errorLine.textContent = "Счётчики базы недоступны: " + error.message;
+    }
+  }
+
   function renderCardsStatus(cards) {
     const holder = document.getElementById("cards-status");
     if (!holder) return;
@@ -711,6 +743,7 @@
         : "Доводить нечего: в работе уже " + data.cards_total + " карточек, просили " +
           data.requested + ". Укажите число больше.";
       await renderAgendasPage();
+      loadSource();
     } catch (error) {
       iError.textContent = "Не получилось взять карточки: " + error.message;
       iError.hidden = false;
@@ -736,6 +769,7 @@
       stopProgress(aProgress);
       await renderAgendasPage();
       loadAgendas();
+      loadSource();
     } catch (error) {
       stopProgress(aProgress);
       aStatus.textContent = "";
@@ -745,6 +779,7 @@
       aRun.disabled = false;
       stopAgendaLog();
       loadLog(document.getElementById("agenda-log"));
+      loadSource();
     }
   });
 
@@ -912,6 +947,7 @@
 
   renderAgendasPage();
   loadAgendas();
+  loadSource();
 </script>
 </body>
 </html>
