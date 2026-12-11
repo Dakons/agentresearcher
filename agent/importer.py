@@ -17,20 +17,26 @@ STATUS = METRICS / "status.json"
 PARSER_DB = Path(r"C:\Workspaces\Research\data\research.sqlite3")
 MAX_BATCH = 50
 
+# фильтр импортёра: товар собран, не отброшен по релевантности и у него есть фото
+FILTER = """TRIM(COALESCE({alias}.title, '')) <> ''
+  AND {alias}.processing_status = 'succeeded'
+  AND COALESCE({alias}.relevance, '') <> 'irrelevant'
+  AND COALESCE({alias}.photos_json, '') LIKE '%url_fullxfull%'"""
+
 # одна строка на карточку: свежайшее наблюдение товара, который реально собран парсером
-SELECT = """
+SELECT = f"""
 SELECT * FROM products p
-WHERE TRIM(COALESCE(p.title, '')) <> ''
-  AND p.processing_status = 'succeeded'
-  AND COALESCE(p.relevance, '') <> 'irrelevant'
-  AND COALESCE(p.photos_json, '') LIKE '%url_fullxfull%'
+WHERE {FILTER.format(alias="p")}
   AND p.last_observed_at = (
       SELECT MAX(q.last_observed_at) FROM products q
       WHERE q.listing_id = p.listing_id
-        AND TRIM(COALESCE(q.title, '')) <> ''
-        AND COALESCE(q.photos_json, '') LIKE '%url_fullxfull%')
+        AND {FILTER.format(alias="q")})
 ORDER BY p.last_observed_at DESC, p.listing_id
 """
+
+COUNT_TOTAL = "SELECT COUNT(DISTINCT listing_id) FROM products"
+COUNT_MATCHING = ("SELECT COUNT(DISTINCT p.listing_id) FROM products p "
+                  f"WHERE {FILTER.format(alias='p')}")
 
 
 class ImporterError(RuntimeError):
@@ -207,3 +213,38 @@ def refresh_status() -> dict:
     except OSError:
         pass
     return payload
+
+
+def source_status() -> dict:
+    """Счётчики источника: база парсера, карточки в работе, повестки, сколько можно взять ещё.
+
+    «разобрано» считается напрямую числом повесток в data/agendas, а не из status.json.
+    Если база недоступна — ответ не падает: connected=false и понятная причина в error.
+    """
+    cards = {_card_id(path) for path in CARDS.glob("*.json")}
+    agendas_total = len(list(AGENDAS.glob("*.md"))) if AGENDAS.exists() else 0
+    status = {
+        "connected": False,
+        "db_path": str(PARSER_DB),
+        "products_total": None,
+        "products_matching": None,
+        "cards_total": len(cards),
+        "agendas_total": agendas_total,
+        "pending": max(0, len(cards) - agendas_total),
+        "can_take": None,
+        "error": "",
+    }
+    try:
+        with closing(_connect()) as con:
+            total = con.execute(COUNT_TOTAL).fetchone()[0]
+            matching = con.execute(COUNT_MATCHING).fetchone()[0]
+    except (ImporterError, sqlite3.Error) as exc:
+        status["error"] = str(exc)
+        return status
+    status.update({
+        "connected": True,
+        "products_total": int(total or 0),
+        "products_matching": int(matching or 0),
+        "can_take": max(0, int(matching or 0) - len(cards)),
+    })
+    return status

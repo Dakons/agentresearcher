@@ -84,6 +84,12 @@ def api_agendas() -> dict:
     }
 
 
+@app.get("/api/source")
+def api_source() -> dict:
+    """Счётчики источника: сколько товаров в базе парсера, сколько в работе и разобрано."""
+    return importer.source_status()
+
+
 @app.post("/api/import")
 def api_import(request: ImportRequest) -> dict:
     journal.write(f"HTTP: /api/import запрошено карточек: {request.count}")
