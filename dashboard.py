@@ -6,6 +6,7 @@
 import json
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -46,17 +47,20 @@ def load_log() -> list[tuple[dict, str]]:
 
 
 def load_summary(rows: list[dict]) -> dict:
-    """Сводка из summary.json; если файла нет — считаем из журнала на месте."""
+    """Сводка из summary.json; если файла нет или он старше лога — считаем из журнала."""
     if SUMMARY.exists():
         try:
             summary = json.loads(SUMMARY.read_text(encoding="utf-8"))
             if isinstance(summary, dict) and "cards_per_run" in summary:
-                return summary
+                if SUMMARY.stat().st_mtime >= LOG.stat().st_mtime:
+                    return summary
         except (OSError, ValueError):
             pass
-    from agent import metrics  # считаем только если сводки нет
+    from agent import metrics  # считаем на месте, если сводки нет или она устарела
 
-    return metrics.compute(rows, str(LOG))
+    fresh = metrics.compute(rows, str(LOG))
+    fresh["_recomputed"] = True
+    return fresh
 
 
 def seconds(ms) -> str:
@@ -67,6 +71,14 @@ def seconds(ms) -> str:
 
 def main() -> None:
     st.set_page_config(page_title="Метрики агента (ДЗ 3)", layout="wide")
+    # длинные строки (JSON сбоя) переносим, а не обрезаем по ширине
+    st.markdown(
+        """<style>
+        div[data-testid="stCode"] pre, div[data-testid="stCode"] code
+        { white-space: pre-wrap !important; word-break: break-word; }
+        </style>""",
+        unsafe_allow_html=True,
+    )
     st.title("Метрики агента")
     st.caption("Журнал событий → сводка → ошибки. Все числа считаются из реального лога.")
 
@@ -80,8 +92,11 @@ def main() -> None:
 
     rows = [row for row, _ in pairs]
     summary = load_summary(rows)
-    st.caption(f"Источник: {LOG} · строк в журнале: {len(rows)} · "
-               f"сводка от {summary.get('generated_at', '—')}")
+    source_line = (f"Источник: {LOG} · строк в журнале: {len(rows)} · "
+                   f"сводка от {summary.get('generated_at', '—')}")
+    if summary.get("_recomputed"):
+        source_line += " (пересчитана из журнала: summary.json был старше лога)"
+    st.caption(source_line)
 
     # 1. Сводка сверху
     columns = st.columns(5)
@@ -106,15 +121,34 @@ def main() -> None:
                 "прогон": (run.get("started") or run.get("run_id") or "")[11:16]
                           or (run.get("run_id") or "без прогона")[-6:],
                 "карточек": run.get("cards", 0),
-                "из них с ошибкой": run.get("errors", 0),
+                "без ошибки": run.get("ok", 0),
+                "с ошибкой": run.get("errors", 0),
                 "«берём в работу»": run.get("keep", 0),
             }
             for run in runs
         ])
-        st.bar_chart(frame.set_index("прогон")[["карточек", "из них с ошибкой"]])
+        # стек «без ошибки» + «с ошибкой»: высота столбца равна числу карточек за прогон
+        long_frame = frame.melt(
+            id_vars=["прогон"],
+            value_vars=["без ошибки", "с ошибкой"],
+            var_name="исход",
+            value_name="карточек в столбце",
+        )
+        runs_chart = alt.Chart(long_frame).mark_bar().encode(
+            x=alt.X("прогон:N", title="начало прогона", sort=None),
+            y=alt.Y("карточек в столбце:Q", title="карточек за прогон", stack="zero"),
+            color=alt.Color(
+                "исход:N",
+                title="",
+                scale=alt.Scale(domain=["без ошибки", "с ошибкой"],
+                                range=["#2f855a", "#c53030"]),
+            ),
+            tooltip=["прогон:N", "исход:N", "карточек в столбце:Q"],
+        )
+        st.altair_chart(runs_chart)
         st.dataframe(frame, hide_index=True, width="stretch")
-        st.caption("Ось X — время начала прогона. Видно, как менялось число карточек "
-                   "и сколько из них падало.")
+        st.caption("Высота столбца — сколько карточек обработано за прогон; "
+                   "красная часть — те, что упали с ошибкой.")
     else:
         st.info("В журнале нет прогонов с карточками.")
 
@@ -124,9 +158,14 @@ def main() -> None:
     if any(error_counts.values()):
         errors_frame = pd.DataFrame([
             {"тип ошибки": ERROR_NAMES.get(name, name), "ошибок": count}
-            for name, count in error_counts.items()
+            for name, count in error_counts.items() if count
         ])
-        st.bar_chart(errors_frame.set_index("тип ошибки"))
+        errors_chart = alt.Chart(errors_frame).mark_bar().encode(
+            y=alt.Y("тип ошибки:N", title="", sort="-x"),
+            x=alt.X("ошибок:Q", title="сколько раз"),
+            tooltip=["тип ошибки:N", "ошибок:Q"],
+        )
+        st.altair_chart(errors_chart)
         st.dataframe(errors_frame, hide_index=True, width="stretch")
     else:
         st.success("Ошибок в журнале нет.")
