@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from agent import agenda as agenda_feature
+from agent import importer
 from agent import journal
 from agent import llm
 from agent import progress
@@ -20,6 +21,10 @@ app = FastAPI(title="ДЗ2 агент")
 
 class TopicRequest(BaseModel):
     topic: str = ""
+
+
+class ImportRequest(BaseModel):
+    count: int = 5
 
 
 class VerdictRequest(BaseModel):
@@ -75,7 +80,24 @@ def api_agendas() -> dict:
         "agendas": items,
         "cards_total": len(cards),
         "cards_dir": str(agenda_feature.CARDS),
+        "cards": importer.refresh_status()["cards"],
     }
+
+
+@app.post("/api/import")
+def api_import(request: ImportRequest) -> dict:
+    journal.write(f"HTTP: /api/import запрошено карточек: {request.count}")
+    try:
+        result = importer.import_cards(request.count)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except importer.ImporterError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    journal.write(
+        f"HTTP: /api/import добавлено {result['added_count']} из {result['requested']}, "
+        f"карточек всего {result['cards_total']}"
+    )
+    return result
 
 
 @app.get("/api/photo")

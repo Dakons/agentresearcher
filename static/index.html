@@ -104,6 +104,15 @@
   #queries-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
                   margin: 0 0 var(--space-4); }
   #queries-form .input { flex: 1 1 240px; max-width: 420px; }
+  #import-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+                margin: 0 0 var(--space-2); }
+  #import-row .input { flex: 0 0 110px; }
+  .cards-status { list-style: none; padding: 0; margin: 8px 0 0; }
+  .cards-status li { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline;
+                     font-size: 14px; padding: 5px 0; border-bottom: 1px solid #edf2f7; }
+  .cards-status .cid { color: #718096; font-variant-numeric: tabular-nums; min-width: 92px; }
+  .cards-status .state-ok { color: #1d6f5c; font-weight: 600; margin-left: auto; }
+  .cards-status .state-no { color: #9b2c2c; font-weight: 600; margin-left: auto; }
   #agenda-run { margin-bottom: var(--space-4); }
   #verdict-refresh { margin-bottom: var(--space-3); }
   #verdict-run { margin-top: var(--space-3); }
@@ -252,6 +261,17 @@
       Из неё агент читает карточки, а повестки пишет в <code>data/agendas</code>.</p>
     <p>Загружено карточек: <strong id="agenda-cards">…</strong>.</p>
   </div>
+  <div id="import-row">
+    <input id="import-count" class="input" type="number" min="1" max="50" step="1" value="5"
+           aria-label="Сколько карточек взять из базы парсера">
+    <button id="import-run" type="button" class="btn">Взять карточки из базы</button>
+  </div>
+  <p id="import-status" class="muted"></p>
+  <p id="import-error" class="error" hidden></p>
+  <details class="log-box" open>
+    <summary>Карточки в работе: у каких уже есть повестка</summary>
+    <ul id="cards-status" class="cards-status"></ul>
+  </details>
   <button id="agenda-run" type="button" class="btn btn-primary">Сгенерировать повестки</button>
   <p id="agenda-status" class="muted"></p>
   <p id="agenda-error" class="error" hidden></p>
@@ -536,6 +556,21 @@
       renderCard(agenda.card) + badge + blocks + "</article>";
   }
 
+  function renderCardsStatus(cards) {
+    const holder = document.getElementById("cards-status");
+    if (!holder) return;
+    if (!cards || !cards.length) {
+      holder.innerHTML = '<li class="muted">Карточек пока нет — возьмите их из базы парсера ' +
+        "кнопкой выше.</li>";
+      return;
+    }
+    holder.innerHTML = cards.map((card) =>
+      '<li><span class="cid">' + esc(card.card_id) + "</span>" +
+      "<span>" + esc(card.title || "без названия") + "</span>" +
+      '<span class="' + (card.agenda_exists ? "state-ok" : "state-no") + '">' +
+      (card.agenda_exists ? "повестка есть" : "повестки нет") + "</span></li>").join("");
+  }
+
   async function renderAgendasPage() {
     const holder = document.getElementById("agendas");
     const pathLabel = document.getElementById("agenda-path");
@@ -546,6 +581,7 @@
       if (!response.ok) throw new Error(data.detail || "Ошибка запроса");
       if (data.cards_dir) pathLabel.textContent = data.cards_dir;
       countLabel.textContent = String(data.cards_total ?? 0);
+      renderCardsStatus(data.cards);
       if (!data.cards_total) {
         holder.innerHTML = '<p class="muted">В папке карточек пока пусто: положите ' +
           "JSON-карточки в " + esc(data.cards_dir || "data/cards") + " и нажмите " +
@@ -644,6 +680,43 @@
   const aStatus = document.getElementById("agenda-status");
   const aError = document.getElementById("agenda-error");
   const aProgress = document.getElementById("agenda-progress");
+
+  const iRun = document.getElementById("import-run");
+  const iCount = document.getElementById("import-count");
+  const iStatus = document.getElementById("import-status");
+  const iError = document.getElementById("import-error");
+
+  iRun.addEventListener("click", async () => {
+    iError.hidden = true;
+    iStatus.textContent = "";
+    const count = Number(iCount.value);
+    if (!Number.isFinite(count) || count < 1) {
+      iError.textContent = "Сколько карточек взять — целое число от 1.";
+      iError.hidden = false;
+      return;
+    }
+    iRun.disabled = true;
+    iRun.textContent = "Беру карточки…";
+    try {
+      const response = await fetch("/api/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Ошибка импорта");
+      iStatus.textContent = "Взято карточек: " + data.added_count + " из " + data.requested +
+        ". В работе карточек: " + data.cards_total + ".";
+      await renderAgendasPage();
+    } catch (error) {
+      iError.textContent = "Не получилось взять карточки: " + error.message;
+      iError.hidden = false;
+    } finally {
+      iRun.disabled = false;
+      iRun.textContent = "Взять карточки из базы";
+      loadLog(document.getElementById("agenda-log"));
+    }
+  });
 
   aRun.addEventListener("click", async () => {
     aError.hidden = true;
